@@ -65,7 +65,7 @@ function setupReferences({api,getClient,legacyBusy}){
     !confirm('참고 자료를 바꾸면 현재 영상과 레퍼런스 원문이 초기화됩니다. 계속할까요?'))return;
   clearVideo();
   for(const k of ['spoken','action','subtitle','slides','refCaption','question','reelUrl'])$(k).value='';
-  $('reelText').open=false;src=kind;
+  $('reelText').open=false;src=kind;updateLink();updateNext();
   for(const b of panel.querySelectorAll('[data-source]'))b.setAttribute('aria-pressed',String(b.dataset.source===kind));
   toggle('fileRow',kind==='file');toggle('linkRow',kind==='link');
   toggle('reelInput',kind!=='cards');toggle('slidesRow',kind==='cards');
@@ -74,8 +74,23 @@ function setupReferences({api,getClient,legacyBusy}){
  }
  for(const b of panel.querySelectorAll('[data-source]'))b.onclick=()=>source(b.dataset.source);
  $('refFormat').onchange=()=>toggle('durationRow',val('refFormat')==='shortform');
- $('removeReel').onclick=clearVideo;
- $('reelUrl').oninput=()=>{if(media)clearVideo()};
+ $('removeReel').onclick=()=>{clearVideo();toggle('fileRow',true)};
+ function updateLink(){
+  const link=$('openOriginal');
+  link.hidden=true;link.removeAttribute('href');
+  try{
+   const u=new URL(val('reelUrl'));
+   const m=u.pathname.match(/^\/(?:[\w.]+\/)?(reel|reels|p)\/([a-zA-Z0-9_-]{4,80})\/?$/);
+   if(!m||u.protocol!=='https:'||u.port||u.username||u.password||!['instagram.com','www.instagram.com','m.instagram.com'].includes(u.hostname))return;
+   link.href='https://www.instagram.com/'+(m[1]==='p'?'p':'reel')+'/'+m[2]+'/';link.hidden=false;
+  }catch{}
+ }
+ $('reelUrl').oninput=()=>{
+  updateLink();
+  if(media)clearVideo();
+  say('mediaStatus','');toggle('fileRow',false);
+  if(['refCaption','spoken','subtitle','action','question'].some(val))say('mediaStatus','기존 원문을 유지했습니다. 새 링크의 내용과 일치하는지 확인하세요.');
+ };
  function eventOnce(event){
   return new Promise((resolve,reject)=>{
    const fail=()=>finish(Error('영상을 읽을 수 없습니다. MP4로 변환하거나 직접 입력해 주세요.'));
@@ -113,9 +128,26 @@ function setupReferences({api,getClient,legacyBusy}){
   if(file)run('mediaStatus','영상을 확인하고 있습니다…',()=>preview(file));
  };
  $('loadReel').onclick=()=>run('mediaStatus','공개 영상을 확인하고 있습니다…',async()=>{
-  const res=await fetch('/api/reference/link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:val('reelUrl')})});
-  if(!res.ok){$('reelText').open=true;reason((await res.json()).error)}
-  await preview(await res.blob());
+  try{
+   const res=await fetch('/api/reference/link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:val('reelUrl'),allowCaption:true})});
+   if(!res.ok)reason((await res.json()).error);
+   if(res.headers.get('content-type')?.includes('application/json')){
+    const data=await res.json();
+    if(data.kind!=='caption'||!data.caption)reason('공개 캡션을 확인할 수 없습니다.');
+    if(val('refCaption')&&!confirm('기존 캡션을 불러온 공개 캡션으로 교체할까요?')){
+     say('mediaStatus','기존 캡션을 유지했습니다.');return;
+    }
+    $('refCaption').value=data.caption;
+    toggle('fileRow',!media);updateNext();
+    say('mediaStatus','공개 캡션만 불러왔습니다. 대사·자막을 추출하려면 영상을 선택하세요.');
+    return;
+   }
+   await preview(await res.blob());
+   toggle('fileRow',!media);updateNext();
+  }catch(e){
+   $('reelText').open=true;toggle('fileRow',!media);
+   reason(e instanceof TypeError?'연결을 확인하고 다시 시도하세요.':e.message);
+  }
  });
  function cost(){
   const calls=Number($('voice').checked)+Number($('visual').checked);
@@ -179,25 +211,32 @@ function setupReferences({api,getClient,legacyBusy}){
    say('mediaStatus','원문 추출 중…');
    const r=await api('reference/extract',body);
    for(const k of ['spoken','subtitle','action'])if(typeof r[k]==='string')$(k).value=r[k];
-   $('reelText').open=true;
+   $('reelText').open=true;updateNext();
    say('mediaStatus',[...r.warnings,'추출한 원문을 확인하고 수정하세요.',body.frames?'화면은 '+body.frames.length+'개 시점만 확인했습니다.':''].filter(Boolean).join('\n'));
   });
  };
 
+ function captionOnly(){
+  return src!=='cards'&&val('refCaption')&&!['spoken','subtitle','action'].some(val);
+ }
+ function updateNext(){
+  say('refNext',captionOnly()?'캡션만으로 각색하기':'원문 확인하고 각색하기');
+ }
  function sourceData(){
   const common={caption:val('refCaption'),signal:val('signal'),question:val('question')};
   if(src==='cards')return {...common,kind:'cards',slides:val('slides')};
+  if(captionOnly())return {...common,kind:'caption'};
   return {...common,kind:'reel',spoken:val('spoken'),subtitle:val('subtitle'),action:val('action')};
  }
  function goSettings(revise){
   const r=sourceData();
-  const snippet=r.slides||r.spoken||r.subtitle||r.action;
+  const snippet=r.kind==='caption'?r.caption:r.slides||r.spoken||r.subtitle||r.action;
   if(!snippet){
    if(src!=='cards')$('reelText').open=true;
-   return say('sourceNotice',src==='cards'?'사진 속 문구를 입력하세요.':'대사를 추출하거나 대사·자막·동작 중 하나를 직접 입력하세요.');
+   return say('sourceNotice',src==='cards'?'사진 속 문구를 입력하세요.':'대사를 추출하거나 대사·자막·동작 또는 게시물 캡션을 입력하세요.');
   }
   say('sourceNotice','');video.pause();
-  say('refSummary',(src==='cards'?'카드뉴스':'릴스')+' · '+r.signal+' 기준\n'+snippet.slice(0,110)+(snippet.length>110?'…':''));
+  say('refSummary',(src==='cards'?'카드뉴스':r.kind==='caption'?'릴스 캡션만':'릴스')+' · '+r.signal+' 기준\n'+snippet.slice(0,110)+(snippet.length>110?'…':''));
   toggle('reviseRow',revise);
   $('refChanges').value='';
   say('adaptScript',revise?'AI 수정안 만들기':'AI 기획 대본 만들기');
@@ -216,6 +255,7 @@ function setupReferences({api,getClient,legacyBusy}){
   $('adaptOK').checked=false;
  };
  panel.oninput=e=>{
+  if(step===1)updateNext();
   if(e.target!==$('adaptOK'))$('adaptOK').checked=false;
   if(e.target!==$('extractOK'))$('extractOK').checked=false;
   if(e.target===$('refHead'))markChoice();

@@ -37,6 +37,8 @@
 #preview{display:block;margin:12px auto;background:#181b20;max-height:325px;max-width:100%;border-radius:12px}
 #reference .row{align-items:end}
 #reference input:focus,#reference textarea:focus,#reference select:focus{outline:2px solid #ef7926;outline-offset:1px}
+#openOriginal:not([hidden]){display:inline-flex;align-items:center;min-height:44px;text-decoration:underline;text-underline-offset:4px}
+#mediaStatus:empty{display:none}
 #refCTA{min-height:62px}
 #refBody{font-weight:450}
 #choices button{display:block;text-align:left;width:100%;white-space:pre-line;padding:14px;margin-bottom:9px}
@@ -64,14 +66,15 @@
    <button data-source="cards" aria-pressed="false">카드뉴스</button>
   </div>
   <div id="reelInput">
-   <div id="fileRow">
-    <label class="upload">영상 파일 선택<input id="reelFile" type="file" accept="video/mp4,video/quicktime,video/webm,.mov,.m4v"></label>
-    <p class="muted">최대 3분 · 120MB · 사용 권한이 있는 영상만 선택하세요.</p>
-   </div>
    <div id="linkRow" hidden>
     <div class="row"><label>인스타그램 릴스 링크<input id="reelUrl" inputmode="url" type="url" placeholder="https://www.instagram.com/reel/…" maxlength="2048"></label>
     <button id="loadReel">영상 불러오기</button></div>
-    <p>공개 영상에 접근할 수 없으면 영상 파일을 선택하거나 대본을 직접 입력하세요.</p>
+    <a id="openOriginal" rel="noopener noreferrer" target="_blank" hidden>인스타그램에서 원본 보기 ↗</a>
+   </div>
+   <p id="mediaStatus" role="status"></p>
+   <div id="fileRow">
+    <label class="upload">영상 파일 선택<input id="reelFile" type="file" accept="video/mp4,video/quicktime,video/webm,.mov,.m4v"></label>
+    <p class="muted">최대 3분 · 120MB · 사용 권한이 있는 영상만 선택하세요.</p>
    </div>
    <div id="previewBox" hidden>
     <video id="preview" playsinline controls muted preload="metadata"></video>
@@ -83,7 +86,6 @@
     <label class="check"><input type="checkbox" id="extractOK"><span id="extractInfo"></span></label>
     <button class="primary" id="extractReel">레퍼런스 대본 추출</button>
    </div>
-   <p id="mediaStatus" role="status"></p>
    <details id="reelText">
     <summary>릴스 원문 직접 입력 · 수정</summary>
     <label>음성 대사<textarea id="spoken" maxlength="9000" rows="5" placeholder="들리는 대사를 순서대로 적어 주세요."></textarea></label>
