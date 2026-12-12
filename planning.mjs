@@ -31,6 +31,15 @@ export function brief(f){
  return b;
 }
 export function timing(seconds){const n=seconds===30?[3,5,15,7]:seconds===20?[3,3,10,4]:[3,2,7,3];let t=0;return n.map((duration,i)=>{const start=t;t+=duration;return {start,end:t,role:['훅','공감','해결·근거','CTA'][i]}})}
+// Editorial estimates for Korean speech, excluding punctuation and pauses.
+export function speechGuide(seconds){
+ return timing(seconds).map(({start,end,role},i)=>{
+  const span=end-start;
+  const min=i===0?6:i===3?Math.min(12,span*3):span*3;
+  const max=i===0?14:span*5;
+  return {start,end,role,min,max};
+ });
+}
 function action(b){return ({구매:'지금 구매해 보세요.',상담:'상담을 신청해 보세요.',예약:'원하는 시간에 예약해 주세요.',댓글:'댓글로 궁금한 점을 남겨 주세요.',DM:'DM으로 문의해 주세요.',저장:'필요할 때 다시 볼 수 있게 저장해 두세요.',팔로우:'다음 콘텐츠도 볼 수 있게 팔로우해 주세요.'})[b.goal]}
 
 function candidates(b){
@@ -127,11 +136,15 @@ export function instructions(b){
   '2차 강의. 이문공호(이기심·문제 제기와 해결·공감·호기심)를 적용한다. headlines는 이익 중심 A형, 상황 공감형, 다음 장면이 궁금한 질문형의 서로 다른 3개. A형은 타겟·확인된 수치가 있으면 수치·이익·행동을 압축한다.',
   '각 헤드는 첫 3초에 읽히는 한마디. empathy(내 얘기), benefit(얻는 이익), curiosity(궁금증)를 각 1~5 정수로 평가하고 reason으로 문구에 근거한 이유를 한 줄 쓴다. recommended는 최적 후보의 0부터 시작하는 인덱스다.',
   'scenes는 정확히 4개다. 시간표 '+JSON.stringify(timing(b.duration))+'. 각 장면 dialogue는 초당 한글 4~5음절 안팎의 구어체, subtitle은 짧은 핵심어 또는 빈 문자열, direction은 구도와 실제 동작, edit는 컷 전환·자막 위치를 적는다.',
+  '공백과 문장부호를 제외한 한국어 대사 권장 글자 수. '+speechGuide(b.duration).map(s=>s.role+' '+s.min+'~'+s.max+'자').join(', ')+'. 길이를 맞출 때 자막과 촬영 설명은 포함하지 않는다.',
+  '세 후보 모두 3초 안에 말할 수 있게 줄인다. 첫마디에 결론과 지시를 몰아넣지 않는다. 본문에서는 실제로 불편했던 순간을 짚고, 근거가 있는 동작과 바뀐 결과를 들려준다.',
+  (b.duration===30?'해결·근거의 15초 대사는 짧은 문장 3개로 구성한다. 시연의 첫 동작, 다음 동작, 시청자가 얻는 차이를 순서대로 말한다.':'해결·근거 대사는 방법과 결과를 짧게 이어서 말한다.')+' 화면 없이 대사만 들어도 방법과 이익이 이해돼야 한다. 입력에 없는 사실이나 군더더기로 길이를 채우지 않는다.',
+  '문장을 연결어미로 끝내거나 실제 설명을 촬영 지시에만 넣지 않는다. 마지막에는 왜 이 행동이 유용한지 담아 한 가지만 요청한다. 색상을 지정한 대상 외에는 강조색을 추가하지 않는다.',
   '첫 대사와 첫 자막은 추천 헤드와 일치시킨다. 공감 다음에 실제 시연과 입력 근거를 보여 준다. tips에 장소와 첫 동작을 제안한다. 마지막 대사는 cta와 동일하게, caption과 카드 마지막도 goal 행동 하나만 유도한다.',
   b.format==='cardnews'?'cards는 4:5 카드뉴스 8장. 표지 → 상황 → 문제 → 해결 → 사용법 → 근거 → 이익 → CTA. 한 장 한 메시지, 제목·본문·디자인 지시를 구분한다.':'cards는 빈 배열이다.',
   '새로운 수치, 할인, 후기, 희소성, 연락처, 성과, 의학적 보장 표현을 만들지 않는다. 근거가 없으면 시연 제안으로 한정하고 warnings에 확인할 내용을 적는다.',
   b.revision?'revision은 편집 중인 초안과 수정 희망 사항이다. 기존 초안을 사실 근거로 삼지 말고 요청의 취지를 반영해 전 항목의 일관성을 맞춘다.':'',
-  '출력 전에 첫 3초, 말할 수 있는 분량, 근거, 단일 CTA를 검수해 문제를 고친다. review에는 최종안의 구체적인 편집 포인트와 사람이 확인할 부분을 두 문장 이내로 쓴다.'
+  '출력 전에 네 대사만 소리 내 읽는 기준으로 검토한다. 첫 3초, 장면별 분량, 미완성 문장, 근거, 단일 CTA를 점검하고 짧은 본문과 긴 첫마디는 고친 뒤 최종안만 반환한다. review에는 최종안의 구체적인 편집 포인트와 사람이 확인할 부분을 두 문장 이내로 쓴다.'
  ].filter(Boolean).join('\n');
 }
 // Never infer the billing target from a key or accept routing fields from a client.
@@ -166,5 +179,5 @@ export async function generatePlan(b,mode,env=process.env,fetcher=fetch){
   plan=JSON.parse(r.output.flatMap(x=>x.content||[]).find(x=>x.type==='output_text')?.text);
  }catch{fail('AI 응답이 불완전합니다. 기존 초안은 유지했습니다.',502)}
  const result=validatePlan(plan,b);
- return {...result,mode:'ai',warnings:[...result.warnings,...(!b.evidence?['근거 미입력 · 실제 시연 자료를 확인해 주세요.']:[]),'AI 초안 · 수치와 광고 표현을 공유 전에 확인하세요.']};
+ return {...result,mode:'ai',speechGuide:speechGuide(b.duration),warnings:[...result.warnings,...(!b.evidence?['근거 미입력 · 실제 시연 자료를 확인해 주세요.']:[]),'AI 초안 · 수치와 광고 표현을 공유 전에 확인하세요.']};
 }

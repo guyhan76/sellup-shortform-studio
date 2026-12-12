@@ -75,10 +75,35 @@ function formatPlan(p){
   ...(p.cards.length?['【카드뉴스 · 8장 4:5】',...p.cards.map(c=>c.title+'\n'+c.body+'\n디자인: '+c.direction)]:[])
  ].filter(Boolean).join('\n\n');
 }
+// Re-check only the spoken lines as the editor changes them. No network request.
+const paceNote=node('p','','review');
+paceNote.id='paceNote';
+paceNote.hidden=true;
+$('draftScript').closest('label').before(paceNote);
+function checkPacing(){
+ const issues=[];
+ const script=$('draftScript').value.replaceAll('\r','');
+ for(const {start,end,min,max,role} of draft?.speechGuide||[]){
+  const label=start+'–'+end+'초';
+  const marker=label+' · '+role+'\n대사: ';
+  const at=script.indexOf('\n'+marker);
+  if(at<0)continue;
+  const line=script.slice(at+marker.length+1).split(/\n(?:\[자막\]|촬영:|편집:|\n)/,1)[0].trim();
+  const chars=Array.from(line.replace(/[^\p{L}\p{N}]/gu,'')).length;
+  const unfinished=/(?:하면|두면|보면|라면|는데|니까|하고|해서|다가|지만|려면)[\s….,'”"]*$/u.test(line);
+  const hint=chars>max?'대사를 줄여 보세요.':chars<min&&role==='해결·근거'?'시연 과정과 결과를 대사로 들려주세요.':chars<min?'전달할 내용을 조금 더 구체화해 보세요.':'';
+  if(hint||unfinished)issues.push(label+' · '+chars+'자 (권장 '+min+'~'+max+'자) '+[unfinished?'문장 끝을 확인하세요.':'',hint].filter(Boolean).join(' '));
+ }
+ paceNote.textContent=issues.join('\n');
+ paceNote.style.whiteSpace='pre-line';
+ paceNote.hidden=!issues.length;
+}
+$('draftScript').addEventListener('input',checkPacing);
 function displayDraft(){
  $('result').hidden=false;
  $('modeLabel').textContent=[draft.clientName,draft.type,draft.mode==='ai'?'AI 초안 · 검수 필요':'강의 공식 기반 초안 · AI 호출 없음'].join(' · ');
  for(const key of draftFields)$(key).value=draft.fields[key];
+ checkPacing();
  $('planOutput').replaceChildren(...(draft.review?[node('p',draft.review,'review')]:[]),...draft.warnings.map(w=>node('p',w,'note')));
  $('saveFeedback').textContent=draft.saved?'이미 저장한 초안입니다.':'';
  $('savePlan').disabled=draft.saved;
@@ -122,7 +147,7 @@ form.addEventListener('submit',async e=>{
   const fields={draftTitle:f.revision?$('draftTitle').value:f.topic,draftHook:plan.headlines[plan.recommended].text,draftScript:formatPlan(plan),draftCaption:plan.caption};
   if(fields.draftScript.length>20000)throw Error('대본이 저장 한도를 넘었습니다. 분량을 줄여 주세요.');
   previous=draft?{...draft,fields:values()}:null;
-  draft={id:crypto.randomUUID(),clientId:f.clientId,clientName:client.name,type:f.type,fields,mode:plan.mode,review:plan.review,warnings:plan.warnings,saved:false};
+  draft={id:crypto.randomUUID(),clientId:f.clientId,clientName:client.name,type:f.type,fields,mode:plan.mode,speechGuide:plan.speechGuide,review:plan.review,warnings:plan.warnings,saved:false};
   feedback.textContent='';displayDraft();
  }catch(err){feedback.textContent=err.message}
  finally{consent.checked=false;lock(false)}
