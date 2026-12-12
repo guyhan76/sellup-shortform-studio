@@ -13,7 +13,7 @@ for(const v of ['https://drive.google.com.evil.example/file/d/sample/view','http
 assert.throws(()=>normalize('https://drive.google.com/drive/folders/folder','file'));ok(true,'Folder rejected in file field');
 const html=readFileSync(new URL('./public/index.html',import.meta.url),'utf8');new Function(html.split('<script>')[1].split('</script>')[0]);ok(true,'Inline UI script parses');
 const dir=mkdtempSync(join(tmpdir(),'studio-review-')),base='http://127.0.0.1:4193',pwd=randomBytes(20).toString('hex');
-const proc=spawn(process.execPath,['server.mjs'],{cwd:dirname(fileURLToPath(import.meta.url)),env:{...process.env,NODE_ENV:'test',HOST:'127.0.0.1',PORT:'4193',APP_ORIGIN:base,DB_PATH:join(dir,'test.sqlite'),ADMIN_EMAIL:'admin@example.test',ADMIN_PASSWORD:pwd},stdio:'ignore'});
+const proc=spawn(process.execPath,['server.mjs'],{cwd:dirname(fileURLToPath(import.meta.url)),env:{...process.env,STUDIO_DB_MODE:process.env.STUDIO_TEST_USE_POSTGRES==='1'?'postgres':'sqlite',NODE_ENV:'test',HOST:'127.0.0.1',PORT:'4193',APP_ORIGIN:base,DB_PATH:join(dir,'test.sqlite'),ADMIN_EMAIL:'admin@example.test',ADMIN_PASSWORD:pwd},stdio:'ignore'});
 async function call(action,body,cookie){const r=await fetch(base+'/api/'+action,{method:body===undefined?'GET':'POST',headers:{Origin:base,'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]}}
 async function state(cookie){return (await call('state',undefined,cookie)).body}
 try{

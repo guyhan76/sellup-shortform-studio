@@ -1,0 +1,29 @@
+# Preview deployment only. No database or paid resources are provisioned by this file.
+services:
+  - type: web
+    name: sellup-shortform-studio
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: npm ci --ignore-scripts --no-audit --no-fund
+    startCommand: npm start
+    autoDeployTrigger: 'off'
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.x
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: STUDIO_DB_MODE
+        value: postgres
+      - key: APP_ORIGIN
+        sync: false
+      - key: STUDIO_DATABASE_URL
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false

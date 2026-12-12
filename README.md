@@ -47,17 +47,17 @@ node test.mjs
 ## 배포 전 확인 사항 (현재 미실행)
 - 기존 aiadcast와 분리한 새 저장소·별도 배포 서비스 사용.
 - 실제 서비스는 HTTPS 도메인, `NODE_ENV=production`, `HOST=0.0.0.0`, `APP_ORIGIN=https://실제도메인`, `PERSISTENT_DATA_DIR=실제영구볼륨경로`, `DB_PATH=그볼륨내절대파일경로` 설정 (상위 디렉터리 사전 생성). 초기 관리자 비밀번호는 비밀 환경변수로 설정하고 고객 실제 사용 전 보호 조치 검증.
-- 무료 Render의 로컬 파일시스템은 재시작/재배포 시 사라지므로 SQLite를 무료 인스턴스에 운영용으로 저장하면 안 됩니다. 영구 디스크 또는 운영용 Postgres 연결이 필요합니다. 현재 코드는 SQLite 기준이며 Postgres 전환은 별도 작업입니다.
+- 무료 Render의 로컬 파일시스템은 재시작/재배포 시 사라지므로 SQLite를 무료 인스턴스에 운영용으로 저장하면 안 됩니다. 영구 디스크 또는 운영용 Postgres 연결이 필요합니다. v0.4부터 별도 PostgreSQL 연결 모드를 지원하며 아래 절차에 따라 초기화해야 합니다.
 - 운영 환경의 전체 DB 온라인 백업 일정과 실제 복구 훈련, 계정 복구 및 비밀번호 변경, 관리자 권한 다중 사용자, 감사로그 UI, 페이지 단위 조회, 세션·요청 제한 운영 정책, 모니터링 및 개인정보처리방침을 마련해야 합니다.
 - 서버 접근 URL의 브라우저 탐색은 이 개발 환경에서 정책상 제한되었으므로 실제 HTTPS 배포 후 고객 2개 계정으로 PC·Android·iOS에서 로그인/세션/Drive 파일 권한을 종단간 검증하세요. API 자동 검증은 별도로 통과했습니다.
 - 기존 Notion 자료는 원본 유지. 내보낸 CSV/Markdown 및 Drive 링크와 공유 권한을 목록화하고 검증용 임시 DB로 이관한 뒤 건수/링크/권한을 비교하세요. 실제 이관 기능은 아직 없습니다.
 - 앱은 고객 권한을 서버에서 검사하지만 외부 침투 테스트나 보안 인증을 마친 제품은 아닙니다. 고객에게 실제 제공하기 전 검증이 필요합니다.
 
 ## 참고
-Notion 템플릿 4개의 기획서·일정 중복을 줄이는 목적으로 설계되었습니다. 기존 Notion과 Google Drive, aiadcast, 원격 저장소, 결제 계정은 변경하지 않았습니다.
+Notion 템플릿 4개의 기획서·일정 중복을 줄이는 목적으로 설계되었습니다. 기존 Notion과 Google Drive, aiadcast, 결제 계정은 변경하지 않습니다.
 
 ## GitHub 등록 및 개발
-등록용 버전: `0.3.0`. 의존성 없는 Node.js 프로젝트로 `npm run check`, `npm test`, `npm start`를 사용할 수 있습니다. GitHub Actions는 main에 푸시하거나 PR을 생성하면 구문 검사와 API 회귀 검사를 실행하도록 설정되어 있습니다. 최초 원격 등록 이후 Actions 실행 상태를 확인해야 합니다. 자세한 작업 방식은 CONTRIBUTING.md를 참고하세요.
+등록용 버전: `0.4.0`. SQLite 개발 모드 및 PostgreSQL 선택 모드로 `npm run check`, `npm test`, `npm start`를 사용할 수 있습니다. GitHub Actions는 main에 푸시하거나 PR을 생성하면 구문 검사와 API 회귀 검사를 실행하도록 설정되어 있습니다. 최초 원격 등록 이후 Actions 실행 상태를 확인해야 합니다. 자세한 작업 방식은 CONTRIBUTING.md를 참고하세요.
 
 
 ## v0.2 백업과 복구
@@ -74,3 +74,19 @@ Notion 템플릿 4개의 기획서·일정 중복을 줄이는 목적으로 설�
 - 새 검수 요청 또는 검수 대상의 변경 시 새로운 검수 버전이 발급됩니다. 이전 버전의 승인/수정 요청은 HTTP 409로 거절합니다. 새로고침하여 최신 대본과 영상을 다시 확인하세요. 승인 또는 납품 후 대본/검수본 교체 및 기존 완성본 교체 시 재검수가 필요합니다. 기존 관리자 수동 단계 조정은 그대로 유지합니다.
 - 고객 검수 결과는 트랜잭션으로 이력에 저장됩니다. 고객에게는 공유 중인 본인 콘텐츠의 이력만 제공하며 최근 50건을 표시합니다. v0.3부터 별도 검수 이력을 기록하고 이전 v0.2 기록은 기존 감사 로그 및 현재 피드백에 보존합니다. 기존 데이터베이스는 자동으로 새 테이블을 추가합니다.
 - OAuth, Google Picker, 실제 Drive ACL 검증 및 파일 업로드는 아직 미구현입니다. Drive 파일을 업데이트할 때 다른 파일 ID의 새 검수본으로 저장하고 권한을 별도 확인하세요.
+
+## v0.4 PostgreSQL 운영 준비 (별도 프로젝트 필수)
+
+기존 SQLite 모드는 PC 개발 및 백업용으로 유지합니다. PostgreSQL 모드는 별도 Supabase 프로젝트 또는 전용 PostgreSQL 데이터베이스를 사용합니다. 실제 클라우드 프로젝트 생성·DB 초기화·Render 배포는 아직 실행하지 않았습니다.
+
+1. 기존 aiadcast와 완전히 분리된 신규 프로젝트를 만들고 비용을 확인합니다. 데이터베이스 관리자 콘솔에서 `studio_app` 전용 LOGIN 역할을 생성합니다(고유 비밀번호, `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`). 비밀번호는 비밀 관리 기능에만 저장합니다.
+2. 해당 신규 DB에서만 `db/postgres-schema.sql`을 실행합니다. `studio_private`는 Data API의 Exposed schemas에 추가하지 않습니다. `anon`, `authenticated`, `service_role`, `PUBLIC`에 권한이 없음을 확인하고 보안 Advisor를 실행합니다. 고객별 데이터 권한은 기존 서버의 로그인·거래처 검증으로 분리되며, DB는 전용 백엔드 역할에만 접근을 허용합니다.
+3. Supabase Connect 화면의 direct 또는 session pooler 연결 정보에 전용 역할을 사용합니다(IPv4는 session pooler 사용). `STUDIO_DATABASE_URL`은 사용자·비밀번호·호스트·포트·DB명을 포함한 URL이며 쿼리/fragment를 제거합니다. 실제 연결 시 TLS 인증서 검증이 필수입니다. 필요한 경우 DB CA 인증서를 서버의 비밀 파일로 저장하고 `STUDIO_DB_CA_FILE`을 설정합니다. 비밀번호를 URL 인코딩하고 실제 URL은 저장소나 대화에 올리지 않습니다.
+4. `render.yaml`은 **무료 테스트 웹 서비스**용 예시입니다. `APP_ORIGIN`은 실제 HTTPS 주소(경로 및 마지막 슬래시 없음), `STUDIO_DATABASE_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`를 Render의 비밀 환경변수에 직접 설정합니다. 자동 배포는 꺼져 있습니다. 무료 Render의 슬립·공유 사용량 제한 때문에 실제 고객용 상시 운영은 별도 검토가 필요합니다.
+5. 배포 후 `/health` 확인, 관리자 및 가상 고객 2곳의 권한·대본·검수·납품 확인, 서버 재시작 이후 동일 데이터 확인. 그 다음 실제 고객을 초대합니다. 기존 Notion, Drive, aiadcast는 변경하지 않습니다.
+
+새 API 트랜잭션은 저장 성공 후에만 HTTP 응답과 로그인 쿠키를 전달합니다. PostgreSQL의 트랜잭션 advisory lock으로 다른 인스턴스 간 초대·검수·접근 회수 경쟁을 방지합니다. 대시보드의 계정 및 검수 이력 조회는 일괄 쿼리로 줄였습니다. 규모 확장 시 잠금 경쟁 및 페이지 조회를 최적화해야 합니다.
+
+`npm run check`와 `npm test`는 SQLite 회귀 검사입니다. `npm run test:postgres`는 GitHub Actions의 폐기 가능한 localhost `studio_ci` DB에서만 실행되며, 동일 API·검수 테스트와 동시성·재시작·롤백·DB 권한 테스트를 포함합니다. 이 검사는 운영 DB에서 실행하면 안 됩니다. Postgres 패키지는 정확한 버전 및 무결성 해시로 고정했습니다. 실제 Supabase TLS와 pooler 연결, PostgreSQL 운영 백업/복구, 기존 SQLite·Notion 데이터 이관, 실제 Drive ACL 및 OAuth 연동은 아직 별도 검증이 필요합니다. SQLite 백업/복구 명령은 PostgreSQL에 사용하지 않습니다.
+
+공식 문서: https://supabase.com/docs/guides/database/connecting-to-postgres · https://render.com/docs/free · https://render.com/docs/blueprint-spec
