@@ -1,6 +1,6 @@
 {
   "name": "sellup-shortform-studio",
-  "version": "0.7.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node test-all.mjs",
-    "check": "node --check server.mjs && node --check test.mjs && node --check db-maintenance.mjs && node --check test-persistence.mjs && node --check drive-links.mjs && node --check test-review.mjs && node --check db-adapter.mjs && node --check test-postgres.mjs && node --check test-all.mjs && node --check finance.mjs && node --check test-finance.mjs && node --check public/drive-picker.js && node --check public/drive-selection.mjs",
+    "check": "node --check server.mjs && node --check test.mjs && node --check db-maintenance.mjs && node --check test-persistence.mjs && node --check drive-links.mjs && node --check test-review.mjs && node --check db-adapter.mjs && node --check test-postgres.mjs && node --check test-all.mjs && node --check finance.mjs && node --check test-finance.mjs && node --check public/drive-picker.js && node --check public/drive-selection.mjs && node --check planning.mjs && node --check performance.mjs && node --check public/studio-tools.js && node --check test-studio-tools.mjs",
     "backup": "node db-maintenance.mjs backup",
     "restore": "node db-maintenance.mjs restore",
     "test:postgres": "node test-postgres.mjs"

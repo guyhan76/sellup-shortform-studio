@@ -33,3 +33,9 @@ services:
         sync: false
       - key: GOOGLE_PICKER_APP_ID
         sync: false
+      - key: STUDIO_AI_ENABLED
+        value: "0"
+      - key: STUDIO_AI_API_KEY
+        sync: false
+      - key: STUDIO_AI_MODEL
+        sync: false

@@ -21,6 +21,8 @@ CREATE INDEX IF NOT EXISTS idx_review_history_content ON studio_private.review_h
 CREATE TABLE IF NOT EXISTS studio_private.contracts(id text PRIMARY KEY,client_id text NOT NULL REFERENCES studio_private.clients(id),month text NOT NULL,payload text NOT NULL,created bigint NOT NULL,UNIQUE(client_id,month));
 CREATE TABLE IF NOT EXISTS studio_private.payments(id text PRIMARY KEY,client_id text NOT NULL REFERENCES studio_private.clients(id),contract_id text NOT NULL REFERENCES studio_private.contracts(id),payload text NOT NULL,created bigint NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_payments_contract ON studio_private.payments(contract_id);
+CREATE TABLE IF NOT EXISTS studio_private.performance(id text PRIMARY KEY,client_id text NOT NULL REFERENCES studio_private.clients(id),content_id text NOT NULL REFERENCES studio_private.contents(id),month text NOT NULL,shared integer NOT NULL CHECK(shared IN (0,1)),payload text NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_performance_month ON studio_private.performance(month,client_id);
 -- Separate from the Supabase Data API: no privileges for anon/authenticated/PUBLIC.
 -- Only the dedicated backend role receives access; customer isolation is enforced
 -- in server.mjs. Do not expose studio_private through the Data API.
@@ -35,7 +37,7 @@ BEGIN
    EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA studio_private FROM %I',r);
   END IF;
  END LOOP;
- FOREACH t IN ARRAY ARRAY['installation','clients','contents','events','users','sessions','invites','audit','review_history','contracts','payments'] LOOP
+ FOREACH t IN ARRAY ARRAY['installation','clients','contents','events','users','sessions','invites','audit','review_history','contracts','payments','performance'] LOOP
   EXECUTE format('ALTER TABLE studio_private.%I ENABLE ROW LEVEL SECURITY',t);
   EXECUTE format('REVOKE ALL ON studio_private.%I FROM PUBLIC',t);
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='studio_private' AND tablename=t AND policyname='studio_backend_only') THEN
@@ -45,7 +47,7 @@ BEGIN
 END $$;
 GRANT USAGE ON SCHEMA studio_private TO studio_app;
 GRANT SELECT ON studio_private.installation TO studio_app;
-GRANT SELECT,INSERT,UPDATE,DELETE ON studio_private.clients,studio_private.contents,studio_private.events,studio_private.users,studio_private.sessions,studio_private.invites,studio_private.audit,studio_private.review_history,studio_private.contracts,studio_private.payments TO studio_app;
+GRANT SELECT,INSERT,UPDATE,DELETE ON studio_private.clients,studio_private.contents,studio_private.events,studio_private.users,studio_private.sessions,studio_private.invites,studio_private.audit,studio_private.review_history,studio_private.contracts,studio_private.payments,studio_private.performance TO studio_app;
 GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA studio_private TO studio_app;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA studio_private FROM PUBLIC;
 COMMIT;

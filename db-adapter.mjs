@@ -10,7 +10,7 @@ export function pgQuery(query) {
     .replace(/\bAS clientId\b/g, 'AS "clientId"');
 }
 const context = new AsyncLocalStorage();
-const TABLES = ['clients','contents','events','users','sessions','invites','audit','review_history','contracts','payments'];
+const TABLES = ['clients','contents','events','users','sessions','invites','audit','review_history','contracts','payments','performance'];
 export async function openDatabase({mode, dbPath, sqliteSchema, production, env=process.env}) {
   if(mode === 'sqlite') {
     mkdirSync(dirname(dbPath), {recursive:true, mode:0o700});
