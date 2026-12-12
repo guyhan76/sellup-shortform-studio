@@ -148,7 +148,7 @@ ok(cards.body.length===6,'Cover plus six body slides plus CTA');
 ok(out.quality.issues.some(s=>s.includes('수치')&&s.includes('이익')),'Missing four-part head visibly flagged');
 const ref={...input,presentation:'2인 대화형',goal:'댓글',route:'댓글 키워드 소풍, 접는 법을 DM으로 전달'};
 const dialogue={...result,body:['[친구] 컵이 또 걸려?','[진행자] 손잡이가 튀어나와서 가방 지퍼가 안 닫히잖아.','[진행자] 손잡이를 접어 봐. 아까 튀어나오던 부분이 컵 옆에 딱 붙었지? 가방 옆 칸에 쏙 들어가고 지퍼가 끝까지 닫혀.','[친구] 그럼 내 컵도 옆에 넣을래.'],
- headlines:['캠핑족, 짐 줄이는 1가지 따라 해요','캠핑족, 짐 줄이는 1가지 볼까요?','캠핑족, 짐 줄이는 1가지 확인해요'].map((text,i)=>({...result.headlines[i],text,parts:{audience:'캠핑족',number:'1가지',gain:'짐 줄이는',verb:['따라 해요','볼까요','확인해요'][i]}})),
+ headlines:['캠핑족, 짐 줄이는 1가지 따라 해요','캠핑족, 짐 줄이는 1가지 볼까요?','캠핑족, 짐 줄이는 1가지 확인해요'].map((text,i)=>({...result.headlines[i],text,parts:{audience:'캠핑족',number:'1가지',gain:'짐 줄이는',verb:['따라 해요','볼까요?','확인해요'][i]}})),
  design:{...design,path:'DM',item:'소풍',reward:'접는 법'},cta:'‘소풍’ 댓글 남기면 접는 법을 DM으로 보내드려요.',caption:'댓글에 ‘소풍’을 남기세요.'};
 const review=async(patch={},settings={})=>(await adapt({...ref,...settings},env,async()=>complete({...dialogue,...patch}))).quality.issues;
 assert.deepEqual(await review(),[]);
@@ -164,4 +164,16 @@ ok(true,'Consultation with verified route, input and answer');
 ok((await review({cta:'상담을 신청하세요.'},consultation)).some(x=>x.includes('받을 정보')),'Vague consultation offer needs review');
 ok((await review({headlines:dialogue.headlines.map(h=>({...h,text:h.text.replace('1가지','20대'),parts:{...h.parts,number:'20대'}}))})).some(x=>x.includes('수치 근거')),'Age alone cannot substantiate a benefit');
 ok(referenceBrief({...input,presentation:'2인 대화형',format:'cardnews'}).presentation==='자동','Card output suppresses stale dialogue format');
+const fragmentHead=dialogue.headlines.map(({text,...h})=>h);
+const fromParts=await adapt(ref,env,async(url,opts)=>{
+ const schema=JSON.parse(opts.body).text.format.schema;
+ assert.equal(Object.keys(schema.properties).at(-1),'design');
+ assert.equal('text' in schema.properties.headlines.items.properties,false);
+ return complete({...dialogue,headlines:fragmentHead});
+});
+ok(fromParts.headlines[1].text==='캠핑족, 짐 줄이는 1가지 볼까요?'&&!fromParts.quality.issues.length,'Reference uses the same four fragments as the direct editor');
+const early=await review({headlines:dialogue.headlines.map(h=>({...h,text:h.text+' 더 알고 싶으면 댓글을 남겨요'})),body:['[자막] 어떤 컵이 편할까요?',...dialogue.body.slice(0,-1),'[친구] 다른 건요?','[진행자] 댓글 남겨 주세요.']});
+ok(['22자','마지막 친구','본문의 전환 요청'].every(word=>early.some(s=>s.includes(word))),'Long title, repeated call and question without reaction all flagged');
+const onlySubtitle=await review({body:['[자막] 신청하면 맞는 컵을 안내합니다.','[친구] 왜요?','[진행자] 손잡이를 접어 봐.','[친구] 이걸 쓸래.'],cta:'상담 신청란에 가방 폭을 남겨주세요.',caption:'상담 신청란에 가방 폭을 남겨주세요.',design:{...design,path:'상담 신청란',item:'가방 폭',reward:'맞는 컵'}},consultation);
+ok(['받을 정보','30초'].every(word=>onlySubtitle.some(s=>s.includes(word))),'A subtitle is neither spoken time nor a spoken consultation benefit');
 console.log(n+' reference checks passed.');

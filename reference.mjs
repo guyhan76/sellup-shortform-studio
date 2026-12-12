@@ -1,4 +1,4 @@
-import {assess,designSchema,partsSchema,presentation,workshop} from './quality.mjs';
+import {assess,composeHeads,designSchema,partsSchema,presentation,workshop} from './quality.mjs';
 import {aiEnabled,goals,objectives,speechGuide} from './planning.mjs';
 
 function fail(message,status=400){throw Object.assign(Error(message),{status})}
@@ -163,8 +163,8 @@ export function referenceBrief(f){
 }
 const schema=obj({
  analysis:obj({hook:str,need:str,transition:str,rhythm:str}),
- design:designSchema,target:str,headlines:list(obj({parts:partsSchema,text:str,empathy:int,benefit:int,curiosity:int,reason:str})),recommended:int,
- body:list(str),cta:str,caption:str,directions:str,review:str
+ target:str,headlines:list(obj({parts:partsSchema,empathy:int,benefit:int,curiosity:int,reason:str})),recommended:int,
+ body:list(str),cta:str,caption:str,directions:str,review:str,design:designSchema
 });
 export function referencePrompt(b){
  const card=b.format==='cardnews';
@@ -181,12 +181,13 @@ export function referencePrompt(b){
   '양자택일형이라면 두 선택의 기준을 첫 문장에서 궁금하게 하고, 본문에서 구체적인 항목을 하나씩 비교하며 이유를 바로 말한다. 반복된 질문이 있으면 새 주제에 맞는 질문으로 바꾸고 마지막 행동 하나로 연결한다. 근거가 약한 효능이나 단정적 추천은 쓰지 않는다.',
   '추천 헤드로 시작한다. body에 헤드와 행동문구를 중복하지 않는다. 화면에 없는 사실이나 지시를 대사로 넣지 않는다. cta에는 '+b.goal+' 하나만 자연스럽게 요청한다. caption은 같은 행동으로 마무리하고, review는 확인할 사실만 짧게. 타겟과 연출 지시는 분리한다.',
   card?'4:5 카드뉴스 원고 8장. 첫 장은 헤드카피, body는 2~7장의 원고 정확히 6개, 마지막 장은 행동문구다. 각 항목은 번호 없이 짧은 제목과 3줄 이내 본문으로 쓴다. 장마다 메시지는 하나. directions에 장별 시각적 흐름을 적는다.':
-   '릴스 '+b.duration+'초. 첫 화면 헤드와 다른 첫마디를 body[0]에 3초 이내로 쓴다. 30초는 첫마디 뒤 3~8초 공감, 8~23초 해결과 근거, 23~30초 CTA다. 15초와 20초는 짧게 압축한다. 일반 대사형은 공감→시연과 근거→얻는 이익을 완결된 구어체로 쓴다. 본문 분량은 공백 제외 약 '+speechGuide(b.duration).slice(0,3).reduce((n,s)=>n+s.min,0)+'~'+speechGuide(b.duration).slice(0,3).reduce((n,s)=>n+s.max,0)+'자. body는 순서대로 실제로 말할 대사 단락 2~12개, 자막과 촬영·편집은 directions에 시간 순서대로 쓴다. 단, OX·순위·퀴즈처럼 동작이 답이면 내레이션을 강제하지 않고 body에 [자막]과 [동작]을 순서대로 쓴다. OX는 ○만 누적하고 ×에서 기존 목록을 유지한다. 미확인 판단을 임의로 만들지 않는다.',
+   '릴스 '+b.duration+'초. 첫 화면 헤드와 다른 첫마디를 body[0]에 3초 이내로 쓴다. 30초는 첫마디 뒤 3~8초 공감, 8~23초 해결과 근거, 23~30초 CTA다. 15초와 20초는 짧게 압축한다. 일반 대사형은 공감→시연과 근거→얻는 이익을 완결된 구어체로 쓴다. 본문 분량은 공백 제외 약 '+speechGuide(b.duration).slice(0,3).reduce((n,s)=>n+s.min,0)+'~'+speechGuide(b.duration).slice(0,3).reduce((n,s)=>n+s.max,0)+'자. body는 오직 실제로 말하는 대사 단락 2~12개로 구성하고 [자막]을 넣지 않는다, 자막과 촬영·편집은 directions에 시간 순서대로 쓴다. 단, OX·순위·퀴즈처럼 동작이 답이면 내레이션을 강제하지 않고 body에 [자막]과 [동작]을 순서대로 쓴다. OX는 ○만 누적하고 ×에서 기존 목록을 유지한다. 미확인 판단을 임의로 만들지 않는다.',
   b.revision?'수정 요청에 맞춰 현재 편집한 원고에서 지정한 부분을 중심으로 수정한다. 기존 초안은 근거가 아니다.':'',
   '최종 검수. 첫 장면의 약속을 본문이 실제로 답하는지, 원본의 어떤 전환을 살렸는지, 단일 CTA와 확인된 근거인지 확인하고 부족하면 출력 전에 수정한다.'
  ].filter(Boolean).join('\n');
 }
 function validResult(r,b){
+ r=composeHeads(r);
  const good=(s,max)=>typeof s==='string'&&s.trim()&&s.length<=max;
  const reject=()=>fail('대본 구성이 불완전합니다. 기존 입력은 유지했습니다.',502);
  if(![0,1,2].includes(r.recommended)||!Array.isArray(r.headlines)||r.headlines.length!==3||

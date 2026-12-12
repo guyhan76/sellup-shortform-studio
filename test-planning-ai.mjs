@@ -33,6 +33,10 @@ let calls=0;
 const result=await generatePlan(request,'ai',env,async(url,init)=>{
  calls++;
  const body=JSON.parse(init.body);
+ const spec=body.text.format.schema;
+ assert.equal(Object.keys(spec.properties).at(-1),'design');
+ assert.deepEqual(spec.properties.headlines.items.properties.parts.required,['audience','gain','number','verb']);
+ assert.equal('text' in spec.properties.headlines.items.properties,false);
  ok(['훅 6~14자','해결·근거 45~75자','문장 3개','화면 없이 대사만'].every(part=>body.instructions.includes(part)),'Korean dialogue budgets and spoken demonstration in the request');
  ok(init.headers['OpenAI-Project']==='proj_test'&&init.headers['OpenAI-Organization']==='org-test','Provider scope comes only from server configuration');
  ok(!init.body.includes('proj_test')&&!init.body.includes('org-test'),'Billing scope stays out of the prompt');
@@ -59,9 +63,9 @@ for(const status of [401,403,429,500]){
 }
 ok(attempts===4,'Provider failures never trigger automatic retry or expose raw errors');
 const buy=brief({...input,topic:'접이식 컵',goal:'구매',presentation:'1인 시연형',route:'프로필 링크에서 접이식 컵 주문',evidence:'손잡이를 접고 뚜껑을 끼운다.'});
-const demo={...mock,headlines:['캠핑족, 짐 줄이는 2단계 따라 해요','캠핑족, 짐 줄이는 2단계 볼까요?','캠핑족, 짐 줄이는 2단계 확인해요'].map((text,i)=>({...mock.headlines[i],text,parts:{audience:'캠핑족',number:'2단계',gain:'짐 줄이는',verb:['따라 해요','볼까요','확인해요'][i]}})),
+const demo={...mock,headlines:['캠핑족, 짐 줄이는 2단계 따라 해요','캠핑족, 짐 줄이는 2단계 볼까요?','캠핑족, 짐 줄이는 2단계 확인해요'].map((text,i)=>({...mock.headlines[i],text,parts:{audience:'캠핑족',number:'2단계',gain:'짐 줄이는',verb:['따라 해요','볼까요?','확인해요'][i]}})),
  design:{points:['가방에 컵 수납','손잡이 접어 폭 줄이기'],selection:'짐을 줄이는 두 동작을 보여 준다.',proof:['손잡이를 접고','뚜껑을 끼워요'],path:'프로필 링크',item:'접이식 컵',reward:''},
- scenes:mock.scenes.map((v,i)=>({...v,dialogue:['컵이 또 걸려요?','옆 주머니에 손잡이가 걸려요.','손잡이를 접고 뚜껑을 끼워요. 옆에 넣고 지퍼를 닫아요.','주문하세요.'][i]})),
+ scenes:mock.scenes.map((v,i)=>({...v,dialogue:['컵이 또 걸려요?','가방 옆 주머니에 컵 손잡이가 매번 걸려요.','손잡이를 접고 뚜껑을 끼워요. 아까 옆으로 튀어나왔던 손잡이가 컵 옆에 붙어 있죠? 옆에 넣고 지퍼를 닫으면 가방에 여유가 생겨요.','주문하세요.'][i]})),
  cta:'프로필 링크에서 접이식 컵을 주문하세요.',caption:'프로필 링크에서 접이식 컵을 주문하세요.'};
 const qa=(patch={})=>validatePlan({...demo,...patch},buy).quality;
 ok(qa().issues.length===0&&qa().heads.every(x=>x.includes('2단계')),'One-person order has all four spans, both demonstrations and purchase route');
@@ -73,4 +77,11 @@ assert.throws(()=>brief({...input,presentation:'fake'}));
 assert.throws(()=>brief({...input,route:'a'.repeat(401)}));
 assert.throws(()=>qa({design:{...demo.design,points:[]}}),e=>e.status===502);
 ok(true,'Reject invalid presentation, oversized routing input and malformed outline');
+const fragments=demo.headlines.map(({text,...h})=>h);
+const composed=validatePlan({...demo,headlines:fragments},buy);
+ok(composed.headlines[0].text==='캠핑족, 짐 줄이는 2단계 따라 해요'&&composed.scenes[0].subtitle===composed.headlines[1].text&&composed.scenes[0].dialogue==='컵이 또 걸려요?','One canonical short headline built from fragments and separate opening');
+ok(qa({design:{...demo.design,path:'프로필 링크를 눌러서'}}).issues.length===0,'An exact shared profile link outranks a paraphrased evidence label');
+const unmatched=qa({design:{...demo.design,proof:['통을 접고 고정한다','뚜껑 장착']}});
+ok(unmatched.issues.some(x=>x.includes('대조하지 못했습니다'))&&!unmatched.issues.some(x=>x.includes('근거 0개'))&&!unmatched.proof.length,'Unmatched input excerpts are not zero demonstrations');
+ok(qa({scenes:demo.scenes.map(x=>({...x,dialogue:'짧아요.'}))}).issues.some(x=>x.includes('30초')),'Short spoken draft marked even when visual cues are long');
 console.log(count+' AI fixture checks passed.');

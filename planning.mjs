@@ -1,4 +1,4 @@
-import {assess,designSchema,partsSchema,presentation,workshop} from './quality.mjs';
+import {assess,composeHeads,designSchema,partsSchema,presentation,workshop} from './quality.mjs';
 // Planning guide derived from AGENTS.md and the first/second lecture notes.
 // No live AI call unless enabled and explicitly selected. All generated text is an internal draft.
 export const goals=['구매','상담','예약','댓글','DM','저장','팔로우'];
@@ -95,15 +95,16 @@ const S={type:'string'},I={type:'integer'};
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 const list=items=>({type:'array',items});
 export const planSchema=object({
- design:designSchema,concept:S,headlines:list(object({parts:partsSchema,text:S,empathy:I,benefit:I,curiosity:I,reason:S})),recommended:I,target:S,
+ concept:S,headlines:list(object({parts:partsSchema,empathy:I,benefit:I,curiosity:I,reason:S})),recommended:I,target:S,
  scenes:list(object({dialogue:S,subtitle:S,direction:S,edit:S})),cta:S,caption:S,tips:S,
- cards:list(object({title:S,body:S,direction:S})),review:S,warnings:list(S)
+ cards:list(object({title:S,body:S,direction:S})),review:S,warnings:list(S),design:designSchema
 });
 const nonempty=(v,n)=>typeof v==='string'&&v.trim().length>0&&v.length<=n;
 function validList(items,count,validate){
  return Array.isArray(items)&&items.length===count&&items.every(x=>x&&validate(x));
 }
 export function validatePlan(p,b){
+ p=composeHeads(p);
  const invalid=()=>fail('AI 결과의 형식이나 내용이 맞지 않습니다. 입력을 확인해 주세요.',502);
  const times=timing(b.duration);
  if(!p||!validList(p.headlines,3,h=>nonempty(h.text,200)&&nonempty(h.reason,300)&&
@@ -137,7 +138,7 @@ export function instructions(b){
   '1차 강의. 제품은 사용 전 망설임을 실제 동작으로 해결하고 서비스는 맡기기 전 질문에 담당자가 일상어로 답한다. 과장된 감탄, 조사 병기, 광고주 시점의 훈계를 걷어낸다.',
   '2차 강의. 이문공호(이기심·문제 제기와 해결·공감·호기심)를 적용한다. headlines는 이익 중심 A형, 상황 공감형, 다음 장면이 궁금한 질문형의 서로 다른 3개. A형은 타겟·본문에서 증명할 수치·이익·행동을 압축한다.',
   workshop(b),
-  '각 헤드는 첫 3초에 보이는 두 줄 이내 화면 문구. empathy(내 얘기), benefit(얻는 이익), curiosity(궁금증)를 각 1~5 정수로 평가하고 reason으로 문구에 근거한 이유를 한 줄 쓴다. recommended는 최적 후보의 0부터 시작하는 인덱스다.',
+  '각 헤드는 첫 3초에 보이는 두 줄 이내 화면 문구. 첫 자막은 parts를 같은 순서로 합친 문구다. empathy(내 얘기), benefit(얻는 이익), curiosity(궁금증)를 각 1~5 정수로 평가하고 reason으로 문구에 근거한 이유를 한 줄 쓴다. recommended는 최적 후보의 0부터 시작하는 인덱스다.',
   'scenes는 정확히 4개다. 시간표 '+JSON.stringify(timing(b.duration))+'. 각 장면 dialogue는 초당 한글 4~5음절 안팎의 구어체, subtitle은 짧은 핵심어 또는 빈 문자열, direction은 구도와 실제 동작, edit는 컷 전환·자막 위치를 적는다.',
   '공백과 문장부호를 제외한 한국어 대사 권장 글자 수. '+speechGuide(b.duration).map(s=>s.role+' '+s.min+'~'+s.max+'자').join(', ')+'. 길이를 맞출 때 자막과 촬영 설명은 포함하지 않는다.',
   '추천 헤드와 별개로 첫 대사만 3초 안에 말하도록 줄인다. 첫마디에 결론과 지시를 몰아넣지 않는다. 본문에서는 실제로 불편했던 순간을 짚고, 근거가 있는 동작과 바뀐 결과를 들려준다.',
