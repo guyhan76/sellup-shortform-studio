@@ -121,12 +121,13 @@ const cap={kind:'caption',caption:'질문과 비교',signal:'댓글',spoken:'ign
 const capBrief=referenceBrief({...input,reference:cap});
 assert.throws(()=>referenceBrief({...input,reference:{...cap,caption:''}}));
 ok(capBrief.reference.kind==='caption'&&!capBrief.reference.spoken&&capBrief.reference.caption===cap.caption,'Caption-only source has no spoken audio or invented video');
-const result={analysis:{hook:'질문',need:'공간',transition:'비교 후',rhythm:'문답'},target:'캠핑 초보',headlines:['뭘 챙기세요?','가방이 꽉 찼나요?','손잡이 접어 봤어요?'].map(text=>({text,empathy:4,benefit:4,curiosity:4,reason:'공감'})),recommended:1,body:['짐이 많아요.','손잡이를 접어 보세요.'],cta:'저장해 주세요.',caption:'다음 캠핑 전 저장해요.',directions:'손을 크게 담는다.',review:'동작 확인'};
+const design={points:['납작하게 접기','작은 가방에 보관'],selection:'가방 안에 넣기',proof:['손잡이를 접어'],path:'',item:'',reward:''};
+const result={design,analysis:{hook:'질문',need:'공간',transition:'비교 후',rhythm:'문답'},target:'캠핑 초보',headlines:['뭘 챙기세요?','가방이 꽉 찼나요?','손잡이 접어 봤어요?'].map(text=>({text,parts:{audience:"",number:"",gain:"",verb:""},empathy:4,benefit:4,curiosity:4,reason:'공감'})),recommended:1,body:['짐이 많아요.','손잡이를 접어 보세요.'],cta:'저장해 주세요.',caption:'다음 캠핑 전 저장해요.',directions:'손을 크게 담는다.',review:'동작 확인'};
 let charged=0;
 const out=await adapt(input,env,async(url,opts)=>{
  charged++;const j=JSON.parse(opts.body);
  ok(!opts.body.includes('private')&&j.input.includes('캡션 별도')&&j.input.includes('첫 장은 질문'),'Explicit card copy and caption only');
- ok(['이문공호','전환','원본','단일 CTA','A형','OX'].every(t=>j.instructions.includes(t)),'Lecture and format guidance');
+ ok(['이문공호','전환','원본','단일 CTA','A형','OX','숙제 1','숙제 2','design.proof'].every(t=>j.instructions.includes(t)),'Lecture and format guidance');
  return complete(result);
 });
 ok(charged===1&&out.cta===result.cta,'One call for analysis and script');
@@ -144,4 +145,23 @@ ok(true,'Reject long copied reference lines');
 await assert.rejects(adapt({...input,format:'cardnews'},env,async()=>complete(result)));
 const cards=await adapt({...input,format:'cardnews'},env,async()=>complete({...result,body:Array.from({length:6},(_,i)=>'카드 '+i)}));
 ok(cards.body.length===6,'Cover plus six body slides plus CTA');
+ok(out.quality.issues.some(s=>s.includes('수치')&&s.includes('이익')),'Missing four-part head visibly flagged');
+const ref={...input,presentation:'2인 대화형',goal:'댓글',route:'댓글 키워드 소풍, 접는 법을 DM으로 전달'};
+const dialogue={...result,body:['[친구] 컵이 또 걸려?','[진행자] 손잡이가 튀어나와서 가방 지퍼가 안 닫히잖아.','[진행자] 손잡이를 접어 봐. 아까 튀어나오던 부분이 컵 옆에 딱 붙었지? 가방 옆 칸에 쏙 들어가고 지퍼가 끝까지 닫혀.','[친구] 그럼 내 컵도 옆에 넣을래.'],
+ headlines:['캠핑족, 짐 줄이는 1가지 따라 해요','캠핑족, 짐 줄이는 1가지 볼까요?','캠핑족, 짐 줄이는 1가지 확인해요'].map((text,i)=>({...result.headlines[i],text,parts:{audience:'캠핑족',number:'1가지',gain:'짐 줄이는',verb:['따라 해요','볼까요','확인해요'][i]}})),
+ design:{...design,path:'DM',item:'소풍',reward:'접는 법'},cta:'‘소풍’ 댓글 남기면 접는 법을 DM으로 보내드려요.',caption:'댓글에 ‘소풍’을 남기세요.'};
+const review=async(patch={},settings={})=>(await adapt({...ref,...settings},env,async()=>complete({...dialogue,...patch}))).quality.issues;
+assert.deepEqual(await review(),[]);
+ok(true,'Two speakers, one comment keyword and confirmed DM reward');
+ok((await review({body:dialogue.body.slice(0,-1)})).some(x=>x.includes('친구')),'Missing friend reaction');
+ok((await review({}, {route:''})).some(x=>x.includes('전달 약속')),'No borrowed DM promise');
+ok((await review({headlines:dialogue.headlines.map(h=>({...h,text:h.text.replace('1가지','3가지'),parts:{...h.parts,number:'3가지'}})),design:{...dialogue.design,proof:['손잡이를 접어','옆 칸에']}})).some(x=>x.includes('3가지 약속, 본문 근거 2개')),'Three promised with two demonstrated');
+ok((await review({}, {goal:'상담'})).some(x=>x.includes('상담 한 가지만')),'Comment instead of consultation flagged');
+ok((await review({cta:'댓글 남기고 저장하고 상담을 신청하세요.'},{goal:'상담'})).some(x=>x.includes('상담 한 가지만')),'Multiple actions flagged');
+const consultation={goal:'상담',route:'상담 신청란에 가방 폭을 입력하면 맞는 컵 안내'};
+assert.deepEqual(await review({cta:'상담 신청란에 가방 폭을 남기면 맞는 컵을 알려드려요.',caption:'상담 신청란에 가방 폭을 남겨 주세요.',design:{...design,path:'상담 신청란',item:'가방 폭',reward:'맞는 컵'}},consultation),[]);
+ok(true,'Consultation with verified route, input and answer');
+ok((await review({cta:'상담을 신청하세요.'},consultation)).some(x=>x.includes('받을 정보')),'Vague consultation offer needs review');
+ok((await review({headlines:dialogue.headlines.map(h=>({...h,text:h.text.replace('1가지','20대'),parts:{...h.parts,number:'20대'}}))})).some(x=>x.includes('수치 근거')),'Age alone cannot substantiate a benefit');
+ok(referenceBrief({...input,presentation:'2인 대화형',format:'cardnews'}).presentation==='자동','Card output suppresses stale dialogue format');
 console.log(n+' reference checks passed.');

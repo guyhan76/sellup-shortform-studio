@@ -149,7 +149,7 @@ try{
    const plan=rulePlan(brief(data));
    plan.scenes[0].dialogue='다음 주에 어떤 일정이 있는지 달력에서 모두 확인해 보세요';
    plan.scenes[2].dialogue='여기다 적어두면';
-   return route.fulfill({json:{...plan,mode:'ai',speechGuide:speechGuide(30),concept:'예시',review:'모의 검토 '+requests.length}});
+   return route.fulfill({json:{...plan,mode:'ai',quality:{heads:['예시'],points:['공간','손잡이'],proof:['여기다'],selection:'예시',goal:'구매',issues:['주문 경로 확인']},speechGuide:speechGuide(30),concept:'예시',review:'모의 검토 '+requests.length}});
   });
   await aiPage.goto(base+'/?next=plan');
   await aiPage.locator('#basicMode').click();
@@ -157,6 +157,8 @@ try{
   for(const [key,value] of Object.entries({topic:title,problem:'어떤 손잡이가 편한가요?',benefit:'손에 맞게 선택'})){
    await aiPage.locator('#planForm [name="'+key+'"]').fill(value);
   }
+  await aiPage.locator('[name=presentation]').selectOption('1인 시연형');
+  await aiPage.locator('[name=route]').fill('프로필 링크');
   const consent=aiPage.locator('input[name=consent]');
   await aiPage.locator('#generatePlan').click();
   ok(!requests.length&&await consent.isVisible(),width+' px explicit AI consent required');
@@ -167,9 +169,11 @@ try{
   const pace=aiPage.locator('#paceNote');
   const initialPace=await pace.innerText();
   ok(await pace.isVisible()&&['0–3초','8–23초','문장 끝','시연 과정'].every(t=>initialPace.includes(t)),width+' px long hook and incomplete short body flagged before saving');
+  ok(requests[0].presentation==='1인 시연형'&&requests[0].route==='프로필 링크'&&await aiPage.getByText('주문 경로 확인').isVisible(),width+' px show quality warning and send explicit order route');
   const original=await draft.inputValue();
   await draft.fill(original.replace('다음 주에 어떤 일정이 있는지 달력에서 모두 확인해 보세요','일정 또 놓쳤어요?').replace('여기다 적어두면','먼저 달력에서 이번 주를 열어요. 화요일에는 티저, 금요일에는 음원 공개를 적어요. 두 팀의 날짜가 한눈에 들어오죠.'));
   ok(!/0–3초|8–23초/.test(await pace.textContent())&&requests.length===1,width+' px pacing updates locally after manual edits');
+  ok(await aiPage.getByText(/편집 전 원안/).isVisible()&&await fits(aiPage),width+' px never endorse edited copy with original checks');
   await draft.fill('직접 편집한 원고');
   await aiPage.locator('#revisePlan').click();
   await aiPage.locator('#changes').fill('첫마디 압축');
@@ -184,7 +188,7 @@ try{
   ok(await draft.inputValue()==='직접 편집한 원고'&&await fits(aiPage)&&requests.length===3,width+' px restore last draft without another request');
   await aiPage.close();
   const ref=await context.newPage();
-  const fixture={analysis:{hook:'상황부터 시작',need:'공간',transition:'고민을 보여준 뒤 소개',rhythm:'한 컷씩'},target:'출근하는 사람',headlines:['바쁜 아침','가방이 꽉 찼나요?','손잡이부터 접어 보세요'].map(text=>({text,empathy:4,benefit:5,curiosity:3,reason:'사용 장면'})),recommended:1,body:['가방이 작을 때','손잡이를 접으면 돼요.'],cta:'저장해요.',caption:'접는 방법을 저장해요.',directions:'정면 촬영',review:'손잡이 확인'};
+  const fixture={quality:{heads:['타겟 직장인'],points:['공간','휴대'],proof:['손잡이'],selection:'휴대',goal:'저장',issues:['수치 근거 확인']},analysis:{hook:'상황부터 시작',need:'공간',transition:'고민을 보여준 뒤 소개',rhythm:'한 컷씩'},target:'출근하는 사람',headlines:['바쁜 아침','가방이 꽉 찼나요?','손잡이부터 접어 보세요'].map(text=>({text,empathy:4,benefit:5,curiosity:3,reason:'사용 장면'})),recommended:1,body:['가방이 작을 때','손잡이를 접으면 돼요.'],cta:'저장해요.',caption:'접는 방법을 저장해요.',directions:'정면 촬영',review:'손잡이 확인'};
   let sourcePayload,savePayload,reads=0;
   const el=id=>ref.locator('#'+id);
   await ref.route('**/api/planning-config',r=>r.fulfill({json:{ai:true}}));
@@ -202,13 +206,16 @@ try{
   await el('refCaption').fill('기존 캡션');
   await el('signal').selectOption('댓글');
   await el('refNext').click();
+  await el('refRoute').fill('가상 경로');
   await el('refTopic').fill('접이식 컵');
   await el('adaptScript').click();
   ok(!sourcePayload&&await fits(ref),width+' px no generation before consent');
   await el('adaptOK').check();await el('adaptScript').click();await el('refHead').waitFor();
   ok(sourcePayload.reference.caption==='기존 캡션'&&sourcePayload.reference.slides.includes('첫 장')&&!sourcePayload.clientId&&(await el('refBody').inputValue()).includes('7장'),width+' px card source and target isolated');
+  ok(sourcePayload.route==='가상 경로'&&await el('refStyleRow').isHidden()&&await ref.getByText('수치 근거 확인').isVisible(),width+' px card review and route');
   await ref.locator('#alternatives summary').click();
   await ref.locator('#choices button').first().click();
+  ok(await el('refQuality').getByText(/편집 전 원안/).isVisible(),width+' px changing head invalidates original advice');
   await el('refSave').click();
   await el('refSaved').filter({hasText:/내부 기획으로 저장/}).waitFor();
   ok(savePayload.clientId&&savePayload.shared===false&&savePayload.hook==='바쁜 아침'&&!JSON.stringify(savePayload).includes('기존 캡션')&&['【헤드카피】','【본문】','【행동문구】','8장'].every(s=>savePayload.script.includes(s))&&await fits(ref),width+' px three editable sections saved privately without source');

@@ -25,7 +25,9 @@ for(const broken of [
 }
 ok(unexpected===0,'Missing or malformed scope stops before any network request');
 ok((await generatePlan(b,'rules',{},async()=>{unexpected++})).mode==='rules'&&unexpected===0,'Free drafts work without project configuration');
-const mock={...rules,concept:'첫 화면은 달력',review:'날짜 표기 확인',recommended:1};
+const parts={audience:'관람객',number:'2가지',gain:'일정',verb:'보세요'};
+const design={points:['지도에서 동선 파악','달력에서 일정 확인'],selection:'날짜를 확인한다',proof:['전시 날짜'],path:'',item:'',reward:''};
+const mock={...rules,design,headlines:rules.headlines.map(h=>({...h,parts})),concept:'첫 화면은 달력',review:'날짜 표기 확인',recommended:1};
 const request=brief({...input,organization_id:'org-private',project_id:'proj_private',clientId:'private-id',email:'private@example.test',intro:'private-intro',raw:'private-drive',revision:{request:'첫 문장 압축',script:'전시회',hook:'달력',caption:'저장',note:'private-note'}});
 let calls=0;
 const result=await generatePlan(request,'ai',env,async(url,init)=>{
@@ -36,13 +38,13 @@ const result=await generatePlan(request,'ai',env,async(url,init)=>{
  ok(!init.body.includes('proj_test')&&!init.body.includes('org-test'),'Billing scope stays out of the prompt');
  ok(url==='https://api.openai.com/v1/responses'&&init.redirect==='error'&&!body.store&&body.text.format.strict,'Fixed endpoint and strict nonstored request');
  ok(!init.body.includes('private')&&body.input.includes(input.tone)&&body.input.includes('첫 문장 압축'),'Explicit brand fields and revision only');
- ok(['1차 강의','2차 강의','이문공호','A형','노출형','최종안'].every(t=>body.instructions.includes(t)),'Both lecture guides, objective and review included');
+ ok(['1차 강의','2차 강의','이문공호','A형','노출형','최종안','숙제 1','숙제 2','design.proof'].every(t=>body.instructions.includes(t)),'Both lecture guides, objective and review included');
  return {ok:true,json:async()=>({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(mock)}]}]})};
 });
 ok(result.speechGuide.length===4&&result.speechGuide[2].start===8&&result.speechGuide[2].end===23,'Authoritative 30-second guide returned for editor checks');
 ok(speechGuide(20)[2].min===30&&speechGuide(15)[2].max===35&&speechGuide(15)[3].min<=speechGuide(15)[3].max,'Shorter plans use their own dialogue budgets');
 ok(calls===1&&result.mode==='ai'&&result.review===mock.review,'One request with in-response review');
-ok(result.scenes[0].dialogue===mock.headlines[1].text&&result.scenes[0].subtitle===mock.headlines[1].text&&result.scenes[3].dialogue===result.cta,'Recommendation and CTA aligned');
+ok(result.scenes[0].dialogue===mock.scenes[0].dialogue&&result.scenes[0].dialogue!==mock.headlines[1].text&&result.scenes[0].subtitle===mock.headlines[1].text&&result.scenes[3].dialogue===result.cta,'Recommended subtitle and CTA aligned without overwriting the opening line');
 for(const [key,patch] of Object.entries({
  duplicate:{headlines:Array(3).fill(mock.headlines[0])},missing:{review:''},editing:{scenes:mock.scenes.map(s=>({...s,edit:''}))},
  price:{caption:'지금 9,900원'},promise:{cta:'무조건 성공'},wrongFormat:{cards:[{}]}
@@ -56,4 +58,19 @@ for(const status of [401,403,429,500]){
  await assert.rejects(generatePlan(b,'ai',env,async()=>{attempts++;return {ok:false,status,json:()=>({error:'private'})}}),e=>e.status>=400&&!e.message.includes('private'));
 }
 ok(attempts===4,'Provider failures never trigger automatic retry or expose raw errors');
+const buy=brief({...input,topic:'접이식 컵',goal:'구매',presentation:'1인 시연형',route:'프로필 링크에서 접이식 컵 주문',evidence:'손잡이를 접고 뚜껑을 끼운다.'});
+const demo={...mock,headlines:['캠핑족, 짐 줄이는 2단계 따라 해요','캠핑족, 짐 줄이는 2단계 볼까요?','캠핑족, 짐 줄이는 2단계 확인해요'].map((text,i)=>({...mock.headlines[i],text,parts:{audience:'캠핑족',number:'2단계',gain:'짐 줄이는',verb:['따라 해요','볼까요','확인해요'][i]}})),
+ design:{points:['가방에 컵 수납','손잡이 접어 폭 줄이기'],selection:'짐을 줄이는 두 동작을 보여 준다.',proof:['손잡이를 접고','뚜껑을 끼워요'],path:'프로필 링크',item:'접이식 컵',reward:''},
+ scenes:mock.scenes.map((v,i)=>({...v,dialogue:['컵이 또 걸려요?','옆 주머니에 손잡이가 걸려요.','손잡이를 접고 뚜껑을 끼워요. 옆에 넣고 지퍼를 닫아요.','주문하세요.'][i]})),
+ cta:'프로필 링크에서 접이식 컵을 주문하세요.',caption:'프로필 링크에서 접이식 컵을 주문하세요.'};
+const qa=(patch={})=>validatePlan({...demo,...patch},buy).quality;
+ok(qa().issues.length===0&&qa().heads.every(x=>x.includes('2단계')),'One-person order has all four spans, both demonstrations and purchase route');
+ok(qa({design:{...demo.design,proof:['손잡이를 접고','손잡이를 접고']}}).issues.some(x=>x.includes('근거 1개')),'Repeated demonstration does not pay off two promises');
+ok(qa({cta:'프로필 링크에서 주문하세요.'}).issues.some(x=>x.includes('상품명')),'Product must appear in order CTA');
+ok(qa({caption:'저장해 주세요.'}).issues.some(x=>x.includes('캡션')),'Caption stays on goal');
+ok(qa({headlines:demo.headlines.map(h=>({...h,text:h.text.replace('캠핑족','누구나')}))}).issues.some(x=>x.includes('타겟')),'Invented target evidence cannot validate missing copy');
+assert.throws(()=>brief({...input,presentation:'fake'}));
+assert.throws(()=>brief({...input,route:'a'.repeat(401)}));
+assert.throws(()=>qa({design:{...demo.design,points:[]}}),e=>e.status===502);
+ok(true,'Reject invalid presentation, oversized routing input and malformed outline');
 console.log(count+' AI fixture checks passed.');
