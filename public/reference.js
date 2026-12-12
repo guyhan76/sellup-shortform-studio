@@ -12,7 +12,31 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  const toggle=(id,visible)=>{$(id).hidden=!visible};
  const say=(id,msg)=>{$(id).textContent=msg};
  const reason=(msg)=>{throw Error(msg)};
+ function stopPlayer(){
+  $('watchBox').replaceChildren();
+  $('watchTikTok').setAttribute('aria-expanded','false');
+  say('watchTikTok','틱톡 영상 보기');
+ }
+ $('reportTab').addEventListener('click',stopPlayer);
+ window.addEventListener('hashchange',stopPlayer);
+ $('watchTikTok').onclick=()=>{
+  if($('watchBox').childElementCount)return stopPlayer();
+  const p=parseReferenceLink(val('reelUrl'));
+  if(p?.platform!=='tiktok'||p.short||src!=='link')return;
+  const id=p.url.split('/').at(-1);
+  if(!/^\d{10,22}$/.test(id))return;
+  const frame=document.createElement('iframe');
+  frame.title='틱톡 공식 영상 플레이어';
+  frame.referrerPolicy='no-referrer';
+  frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation');
+  frame.allow='fullscreen';
+  frame.src='https://www.tiktok.com/player/v1/'+id+'?autoplay=0&description=1&closed_caption=1';
+  $('watchBox').replaceChildren(frame);
+  say('watchTikTok','플레이어 닫기');$('watchTikTok').setAttribute('aria-expanded','true');
+  $('reelText').open=true;
+ };
  function showStep(n){
+  stopPlayer();
   step=n;back.hidden=back2.hidden=!current;
   ['sourcePanel','adaptPanel','refResult'].forEach((id,i)=>{
    toggle(id,n===i+1);
@@ -25,7 +49,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  }
  function selectMode(reference){
   if(busy||legacyBusy())return;
-  toggle('reference',reference);toggle('legacyPlanner',!reference);
+  stopPlayer();toggle('reference',reference);toggle('legacyPlanner',!reference);
   $('refMode').setAttribute('aria-pressed',String(reference));
   $('basicMode').setAttribute('aria-pressed',String(!reference));
   $('cardOK').checked=$('adaptOK').checked=$('extractOK').checked=false;
@@ -196,6 +220,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  $('removeReel').onclick=()=>{clearVideo();toggle('fileRow',true)};
  function updateLink(){
   const link=$('openOriginal'),p=parseReferenceLink(val('reelUrl'));
+  stopPlayer();toggle('watchRow',src==='link'&&p?.platform==='tiktok'&&!p.short);
   link.hidden=true;link.removeAttribute('href');toggle('platformLabel',!!p);
   if(!p)return;
   const label=networks[p.platform];
@@ -245,6 +270,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   });
  }
  async function preview(blob){
+  stopPlayer();
   if(!blob||!blob.size||blob.size>120*1024*1024)reason('120MB 이하의 영상을 선택하세요.');
   if(['spoken','action','subtitle'].some(val)&&!confirm('기존 대사와 화면 기록을 지우고 새 영상을 사용할까요?')){ $('reelFile').value='';return }
   clearVideo();
@@ -448,7 +474,10 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   $('adaptOK').checked=false;
  };
  panel.oninput=e=>{
-  if(step===1)updateNext();
+  if(step===1){
+   updateNext();
+   if(['reelUrl','spoken','subtitle','action','slides','cardScenes','refCaption','publicTitle'].includes(e.target.id))say('sourceNotice','');
+  }
   if(e.target!==$('cardOK'))$('cardOK').checked=false;
   if(e.target!==$('adaptOK'))$('adaptOK').checked=false;
   if(e.target!==$('extractOK'))$('extractOK').checked=false;

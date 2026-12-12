@@ -80,6 +80,9 @@
 #publicTitle{font-weight:450;min-height:68px}
 #textStatus{white-space:pre-line}
 @media(max-width:620px){#reference .sources{grid-template-columns:repeat(2,minmax(0,1fr))}#linkRow .row label{flex-basis:100%}}
+#watchRow{margin:6px 0 14px}
+#watchRow span{font-size:13px;color:#626975;margin:6px;display:inline-block}
+#watchBox iframe{display:block;border:0;width:min(100%,315px,36vh);aspect-ratio:9/16;margin:12px auto 0;border-radius:14px;background:#f3f4f6}
 </style></head><body><header><img class="brand-logo" src="/brand/sellup-logo.png?v=1" alt="Sellup Labs · AI Marketing Content Studio" width="600" height="148"><a href="/">← 관리센터</a></header><main><h1 id="title">기획 · 성과</h1><p id="intro">숏폼 제작의 시작부터 결과까지</p><div id="status" class="error" role="alert"></div><div class="tabs" id="tabs" hidden><button id="planTab" aria-selected="true">기획·대본</button><button id="reportTab" aria-selected="false">성과 보고서</button></div><section id="planner" hidden><div class="workbar">
  <label class="client">거래처<select id="planClient" name="clientId" form="planForm" required></select></label>
  <div class="segments" aria-label="작성 방법"><button id="refMode" aria-pressed="true">레퍼런스로 만들기</button><button id="basicMode" aria-pressed="false">직접 기획</button></div>
@@ -98,6 +101,11 @@
     <div class="row"><label>인스타그램 · 유튜브 쇼츠 · 틱톡<input id="reelUrl" inputmode="url" type="url" placeholder="공유 링크를 붙여넣으세요" maxlength="2048"></label>
     <button id="loadReel">원본 불러오기</button></div>
     <div class="linkInfo"><span id="platformLabel" hidden></span><a id="openOriginal" rel="noopener noreferrer" target="_blank" hidden>원본 보기 ↗</a></div>
+    <div id="watchRow" hidden>
+     <button type="button" id="watchTikTok" aria-controls="watchBox" aria-expanded="false">틱톡 영상 보기</button>
+     <span>버튼을 누르면 틱톡에 연결됩니다.</span>
+     <div id="watchBox"></div>
+    </div>
     <div id="publicInfo" hidden>
      <label><span id="titleLabel">공개 정보</span><textarea id="publicTitle" maxlength="3000" rows="2"></textarea></label>
     </div>

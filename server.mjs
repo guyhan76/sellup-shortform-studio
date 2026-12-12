@@ -160,7 +160,8 @@ const server=http.createServer(async(req,res)=>{
     res.writeHead(302,{Location:'/?next=studio','Cache-Control':'no-store'});res.end();return;
    }
    if(!user)fail(401,'로그인이 필요합니다.');
-   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; media-src blob:; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+   const previewFrames=path==='/studio-tools'&&user.role==='admin'?' frame-src https://www.tiktok.com/player/v1/;':'';
+   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; media-src blob:; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none';"+previewFrames);
    const [file,type]=studioAssets.get(path);res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});res.end(readFileSync(resolve(ROOT,file)));return;
   }
   if(req.method==='GET'&&path==='/api/planning-config'){await db.transaction(async()=>requireAdmin(await requireUser(req)));json(res,200,{ai:aiEnabled()});return}
