@@ -270,10 +270,32 @@ try{
   ok(sourcePayload.reference.publicTitle==='틱톡 문구'&&sourcePayload.reference.spoken==='첫 장면'&&sourcePayload.channel==='instagram'&&!sourcePayload.reference.url,width+' px source and posting platform are independent');
   await ref.reload();
   await ref.route('**/api/reference/link',r=>r.fulfill({json:{kind:'link',platform:'tiktok',url:tiktok}}),{times:1});
+  let playerVisits=0;
+  await ref.route('https://www.tiktok.com/player/v1/**',r=>{
+   playerVisits++;
+   const u=new URL(r.request().url());
+   assert.equal(u.pathname,'/player/v1/7123456789012345678');
+   assert.equal(u.searchParams.get('autoplay'),'0');assert.equal(u.searchParams.get('description'),'1');
+   assert.equal(r.request().headers().referer,undefined);
+   return r.fulfill({contentType:'text/html; charset=utf-8',body:'<meta charset="utf-8"><main>모의 재생 화면</main>'});
+  });
   await el('reelUrl').fill(tiktok);await el('loadReel').click();await el('spoken').waitFor();
   ok(!await el('publicInfo').isVisible()&&await el('fileRow').isVisible()&&!(await el('refCaption').inputValue())&&await fits(ref),width+' px TikTok without description offers text or video');
   await el('refNext').click();
   ok(await el('sourceNotice').isVisible()&&!await el('adaptOK').isVisible(),width+' px link alone is not a transcript');
+  ok(playerVisits===0&&await el('watchTikTok').isVisible(),width+' px player opt-in without automatic third-party request');
+  await el('watchTikTok').click();
+  const samplePlayer=ref.frameLocator('#watchBox iframe');
+  try{await samplePlayer.getByText('모의 재생 화면').waitFor()}
+  catch(error){
+   console.log('Player fixture',playerVisits,await ref.locator('#watchBox iframe').count(),ref.frames().map(frame=>new URL(frame.url()).origin));
+   throw error;
+  }
+  ok(playerVisits===1&&await fits(ref)&&!await el('spoken').inputValue(),width+' px isolated TikTok viewer leaves transcript empty');
+  await el('spoken').fill('샘플 대사');
+  ok(!await el('sourceNotice').isVisible(),width+' px stale source warning cleared on entry');
+  await el('reelUrl').fill(youtube);
+  ok(await ref.locator('#watchBox iframe').count()===0&&!await el('watchRow').isVisible()&&await el('spoken').inputValue()==='샘플 대사',width+' px link change closes player and preserves typed text');
   await ref.reload();await ref.locator('[data-source=text]').click();
   await subtitleFile('copy.txt','가상 대본');
   await el('textStatus').filter({hasText:/입력했습니다/}).waitFor();
