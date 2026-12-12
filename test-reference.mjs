@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {fetchReel,permalink} from './reel-source.mjs';
-import {adapt,extract,referenceBrief} from './reference.mjs';
+import {adapt,extract,extractCards,referenceBrief} from './reference.mjs';
 let n=0;
 const ok=(value,msg)=>{assert.ok(value,msg);console.log('PASS reference',++n,msg)};
 const env={STUDIO_AI_API_KEY:'fixture',STUDIO_AI_ENABLED:'1',STUDIO_AI_MODEL:'fixture',STUDIO_AI_ORGANIZATION_ID:'org-test',STUDIO_AI_PROJECT_ID:'proj_test'};
@@ -46,10 +46,58 @@ await assert.rejects(lookup(captionDoc,false),e=>e.status===422);
 ok(true,'Explicit opt-in for caption only with post identity');
 const fromPost=await lookup(player({code:'test_clip',caption:{text:'제목과 캡션'}}));
 ok(fromPost.kind==='caption'&&fromPost.caption==='제목과 캡션'&&!fromPost.spoken,'Text is never a video transcript');
+const gallery='https://www.instagram.com/p/test_album/';
+const pics=['https://pic.cdninstagram.com/a.jpg','https://s.fbcdn.net/b.jpg'];
+const picBytes=n=>Buffer.from([255,216,255,n,255,217]);
+const albums={code:'test_album',caption:{text:'게시물 내용'},carousel_media:pics.map(url=>({image_versions2:{candidates:[{url}]}}))};
+let downloads=[];
+const album=(post,broken=false)=>fetchReel(gallery+'?share=discard',async(url,opts)=>{
+ assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');
+ if(url===gallery)return doc(player(post));
+ downloads.push(url);
+ if(broken&&url===pics[1])return doc('not a photo');
+ return new Response(picBytes(pics.indexOf(url)),{headers:{'Content-Type':'image/jpeg'}});
+},{allowCards:true,allowCaption:true});
+const imported=await album(albums);
+assert.deepEqual(downloads,pics);
+ok(imported.kind==='cards'&&imported.caption==='게시물 내용'&&imported.photos[0].endsWith(picBytes(0).toString('base64'))&&!JSON.stringify(imported).includes('cdninstagram'),'Carousel order preserved and CDN links not returned');
+const graph={shortcode:'test_album',edge_sidecar_to_children:{edges:pics.map(display_url=>({node:{display_url}}))}};
+ok((await album(graph)).photos.length===2,'Sidecar metadata');
+ok((await album({code:'test_album',__typename:'GraphImage',display_url:pics[0]})).photos.length===1,'Single photo');
+downloads=[];
+for(const mod of [{carousel_media_count:4},{carousel_media:Array(21).fill({display_url:pics[0]})},{carousel_media:[{display_url:'https://images.example.test/x.jpg'}]},{carousel_media:[{display_url:pics[0],is_video:true}]}]){
+ const partial=await album({...albums,...mod});
+ assert.ok(partial.warning&&partial.caption&&!partial.photos.length);
+}
+await assert.rejects(album({...albums,code:'other'}));
+await assert.rejects(album({...albums,user:{is_private:true}}));
+ok(!downloads.length,'No unrelated, private, mixed, oversized or partial album fetches');
+const failed=await album(albums,true);
+ok(!failed.photos.length&&failed.warning&&failed.caption,'A missing photo never silently shifts the rest');
 const a=Buffer.alloc(46);a.write('RIFF');a.writeUInt32LE(38,4);a.write('WAVEfmt ',8);a.writeUInt32LE(16,16);a.writeUInt16LE(1,20);a.writeUInt16LE(1,22);a.writeUInt32LE(16000,24);a.writeUInt16LE(16,34);a.write('data',36);a.writeUInt32LE(2,40);
 const frame={sec:.1,jpg:Buffer.from([255,216,255,217]).toString('base64')};
 const mediaInput={audio:a.toString('base64'),frames:[frame],consent:true};
 const complete=value=>Response.json({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(value)}]}]});
+const photoInput={consent:true,photos:[0,1].map(i=>picBytes(i).toString('base64')),captionImage:picBytes(2).toString('base64'),url:'secret',clientId:'secret'};
+let sent=0;
+for(const update of [{consent:false},{photos:[] ,captionImage:null},{photos:['foo']},{photos:Array(21).fill(photoInput.photos[0])},{captionImage:'not an image'}])
+ await assert.rejects(extractCards({...photoInput,...update},env,()=>{sent++}));
+ok(!sent,'Reject unapproved, oversized or invalid inputs before calling AI');
+const response={cards:[{number:1,copy:'표지',scene:'큰 글자'},{number:2,copy:'',scene:'빨간 컵'}],caption:'캡처 본문'};
+const recognized=await extractCards(photoInput,env,async(url,opts)=>{
+ sent++;const req=JSON.parse(opts.body),content=req.input[0].content;
+ assert.equal(req.store,false);assert.ok(!opts.body.includes('secret')&&content[4].text.includes('캡션 캡처'));
+ assert.deepEqual(content.filter(x=>x.type==='input_image').map(x=>x.image_url.split(',')[1]),[...photoInput.photos,photoInput.captionImage]);
+ return complete(response);
+});
+ok(sent===1&&recognized.slides==='1장 · 표지'&&recognized.scenes.includes('2장 · 빨간 컵')&&recognized.caption==='캡처 본문','One request isolates printed copy, description and caption');
+const ignored=await extractCards({...photoInput,captionImage:null},env,async()=>complete(response));
+ok(!ignored.caption,'Never invent captions from card images');
+const justCaption=await extractCards({...photoInput,photos:[]},env,async()=>complete({...response,cards:[]}));
+ok(!justCaption.slides&&justCaption.caption==='캡처 본문','Separate caption screenshot only');
+for(const cards of [[],response.cards.slice().reverse(),response.cards.slice(1),[response.cards[0],response.cards[0]]])
+ await assert.rejects(extractCards(photoInput,env,async()=>complete({...response,cards})));
+ok(true,'Missing, duplicate or reordered output rejected');
 let count=0;
 for(const patch of [{consent:false},{audio:'bogus'},{frames:[{...frame,jpg:'invalid'}]},{frames:Array(19).fill(frame)}])
  await assert.rejects(extract({...mediaInput,...patch},env,async()=>{count++}));

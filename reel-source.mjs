@@ -1,12 +1,12 @@
-// Only public Instagram permalink documents and their Instagram-hosted video.
+// Only public Instagram permalink documents and their Instagram-hosted media.
 const stop=(message,status=422)=>{throw Object.assign(new Error(message),{status})};
 const fallback='공개 영상을 불러올 수 없습니다. 사용 권한이 있는 영상 파일을 올리거나 원문을 직접 입력하세요.';
 export function permalink(raw){
  let u;
- try{if(typeof raw!=='string'||raw.length>2048)throw Error();u=new URL(raw.trim())}catch{stop('인스타그램 릴스 링크를 확인하세요.',400)}
+ try{if(typeof raw!=='string'||raw.length>2048)throw Error();u=new URL(raw.trim())}catch{stop('인스타그램 게시물 링크를 확인하세요.',400)}
  const match=u.pathname.match(/^\/(?:[\w.]+\/)?(reel|reels|p)\/([a-zA-Z0-9_-]{4,80})\/?$/);
  if(u.protocol!=='https:'||u.port||u.username||u.password||!['instagram.com','www.instagram.com','m.instagram.com'].includes(u.hostname)||!match)
-  stop('인스타그램에서 릴스의 링크 복사를 이용해 주세요.',400);
+  stop('인스타그램에서 게시물의 링크 복사를 이용해 주세요.',400);
  return 'https://www.instagram.com/'+(match[1]==='p'?'p':'reel')+'/'+match[2]+'/';
 }
 function allowedMedia(raw){
@@ -26,7 +26,42 @@ function decodeMeta(value=''){
   return n>0&&n<=0x10ffff?String.fromCodePoint(n):'';
  }).trim();
 }
-function pageMedia(html,canonical){
+function cardSources(item){
+ const edges=item.edge_sidecar_to_children?.edges;
+ const many=item.carousel_media??(Array.isArray(edges)?edges.map(e=>e?.node):null);
+ const single=item.media_type===1||item.__typename==='GraphImage';
+ if(!Array.isArray(many)&&!single)return;
+ const slides=many||[item];
+ const expected=item.carousel_media_count??item.edge_sidecar_to_children?.count;
+ if(!slides.length||slides.length>20||(expected!=null&&Number(expected)!==slides.length))return [];
+ return slides.map(node=>{
+  if(!node||node.is_private||node.user?.is_private||node.is_video||node.media_type===2||node.__typename==='GraphVideo'||node.video_versions?.length||node.video_url)return;
+  const candidates=node.image_versions2?.candidates;
+  const urls=Array.isArray(candidates)?candidates.slice(0,12).map(x=>x?.url):[];
+  return [node.display_url,...urls].map(allowedMedia).find(Boolean);
+ });
+}
+async function downloadCards(urls,fetcher,settings){
+ if(!urls.length||!urls.every(Boolean))throw Error('incomplete album');
+ let remaining=12*1024*1024;
+ const photos=[];
+ for(const url of urls){
+  const res=await fetcher(url,{...settings,headers:{Accept:'image/jpeg,image/png,image/webp'}});
+  const mime=(res.headers.get('content-type')||'').split(';')[0].toLowerCase();
+  if(!res.ok||!['image/jpeg','image/png','image/webp'].includes(mime)){
+   await res.body?.cancel();throw Error('image unavailable');
+  }
+  const b=await limited(res,Math.min(remaining,4*1024*1024));
+  const valid=mime==='image/jpeg'?b[0]===255&&b[1]===216&&b[2]===255:
+   mime==='image/png'?b.toString('hex',0,8)==='89504e470d0a1a0a':
+   b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP';
+  if(!valid)throw Error('image type');
+  remaining-=b.length;
+  photos.push('data:'+mime+';base64,'+b.toString('base64'));
+ }
+ return photos;
+}
+function pageMedia(html,canonical,allowCards){
  const code=codeOf(canonical),info=new Map();
  for(const tag of html.match(/<meta\b[^>]{1,16000}>/gi)||[]){
   const attrs={};
@@ -39,14 +74,14 @@ function pageMedia(html,canonical){
   try{identified=codeOf(info.get('og:url'))===code}catch{return {}}
   if(!identified)return {};
  }
- let caption='';
+ let caption='',videoUrl;
  if(identified){
   // Only a quoted post excerpt, never site marketing or login copy.
   const desc=decodeMeta(info.get('og:description'));
   caption=desc.match(/:\s*["“]([\s\S]+)["”]\s*\.?$/)?.[1]?.trim()||'';
  }
  for(const key of ['og:video:secure_url','og:video','og:video:url']){
-  const url=allowedMedia(info.get(key));if(url)return {url,caption};
+  const url=allowedMedia(info.get(key));if(url){videoUrl=url;break}
  }
  let budget=60000;
  for(const [,kind,data] of html.matchAll(/<script\b[^>]{0,512}?\btype\s*=\s*["']application\/(ld\+json|json)["'][^>]{0,512}>([\s\S]*?)<\/script>/gi)){
@@ -55,7 +90,7 @@ function pageMedia(html,canonical){
    for(const video of [json,json?.video,...(Array.isArray(json?.['@graph'])?json['@graph']:[])]){
     if(video?.['@type']!=='VideoObject')continue;
     if(video.url){try{if(codeOf(video.url)!==code)continue}catch{continue}}
-    const url=allowedMedia(video.contentUrl);if(url)return {url,caption};
+    videoUrl??=allowedMedia(video.contentUrl);
    }
    continue;
   }
@@ -67,14 +102,18 @@ function pageMedia(html,canonical){
    if((item.code===code||item.shortcode===code)&&item.is_private!==true&&item.user?.is_private!==true){
     const text=item.caption?.text||item.edge_media_to_caption?.edges?.[0]?.node?.text;
     if(typeof text==='string'&&text.trim())caption=text.trim();
+    if(allowCards){
+     const cards=cardSources(item);
+     if(cards)return {cards,caption};
+    }
     const variants=Array.isArray(item.video_versions)?item.video_versions.slice(0,16):[];
     const url=[item.video_url,...variants.map(v=>v?.url)].map(allowedMedia).find(Boolean);
-    if(url)return {url,caption};
+    videoUrl??=url;
    }
    for(const child of Object.values(item))if(child&&typeof child==='object'&&stack.length<budget)stack.push(child);
   }
  }
- return {caption};
+ return {caption,url:videoUrl};
 }
 async function limited(res,max){
  const chunks=[];let n=0;
@@ -86,7 +125,7 @@ async function limited(res,max){
  }
  return Buffer.concat(chunks,n);
 }
-export async function fetchReel(raw,fetcher=fetch,{allowCaption=false}={}){
+export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards=false}={}){
  const page=permalink(raw);
  const settings={redirect:'error',credentials:'omit',signal:AbortSignal.timeout(24000)};
  let caption='',stage='page';
@@ -96,8 +135,13 @@ export async function fetchReel(raw,fetcher=fetch,{allowCaption=false}={}){
    await doc.body?.cancel();stop(fallback);
   }
   stage='metadata';
-  const post=pageMedia((await limited(doc,4000000)).toString('utf8'),page);
+  const post=pageMedia((await limited(doc,4000000)).toString('utf8'),page,allowCards);
   caption=post.caption;
+  if(post.cards){
+   const result={kind:'cards',caption:allowCaption?(caption||'').slice(0,3000):''};
+   try{return {...result,photos:await downloadCards(post.cards,fetcher,settings)}}
+   catch{return {...result,photos:[],warning:'모든 장을 확인할 수 없습니다. 원본 순서대로 사진을 선택하세요.'}}
+  }
   if(!post.url)stop(fallback);
   stage='video';
   const media=await fetcher(post.url,{...settings,headers:{Accept:'video/mp4'}});
@@ -110,8 +154,8 @@ export async function fetchReel(raw,fetcher=fetch,{allowCaption=false}={}){
  }catch(e){
   if(allowCaption&&caption)return {kind:'caption',caption:caption.slice(0,3000)};
   if(e.status===413)throw e;
-  if(stage==='page')stop('인스타그램에서 공개 페이지를 받지 못했습니다. 원본을 열어 캡션을 붙여넣거나 영상 파일을 선택하세요.');
-  if(stage==='metadata')stop('이 페이지에서 영상 파일과 캡션을 찾지 못했습니다. 원본을 열어 캡션을 붙여넣거나 영상 파일을 선택하세요.');
+  if(stage==='page')stop('인스타그램에서 공개 페이지를 받지 못했습니다. 사진이나 영상을 직접 선택하세요.');
+  if(stage==='metadata')stop('이 페이지에서 원본을 찾지 못했습니다. 사진이나 영상을 직접 선택하세요.');
   stop(fallback);
  }
 }

@@ -1,5 +1,5 @@
 import http from 'node:http';
-import {adapt,extract} from './reference.mjs';
+import {adapt,extract,extractCards} from './reference.mjs';
 import {fetchReel} from './reel-source.mjs';
 import {issueRecovery,validRecovery} from './admin-recovery.mjs';
 import {serveBrand} from './brand-assets.mjs';
@@ -179,7 +179,7 @@ const server=http.createServer(async(req,res)=>{
   if(path==='/api/state'&&req.method==='GET'){const result=await db.transaction(async()=>state(await requireUser(req)));json(res,200,result);return}
   if(!path.startsWith('/api/')||req.method!=='POST')fail(404,'페이지를 찾을 수 없습니다.');
   if(req.headers.origin!==ORIGIN)fail(403,'요청 출처를 확인할 수 없습니다.');
-  if(['/api/reference/link','/api/reference/extract','/api/reference/plan'].includes(path)){
+  if(['/api/reference/link','/api/reference/cards','/api/reference/extract','/api/reference/plan'].includes(path)){
    const admin=async()=>db.transaction(async()=>{const u=await requireUser(req);requireAdmin(u);return u});
    const user=await admin();
    const isPlan=path.endsWith('/plan');
@@ -187,9 +187,11 @@ const server=http.createServer(async(req,res)=>{
    if(!isPlan&&mediaBusy)fail(429,'다른 영상 처리 중입니다. 잠시 후 시도하세요.');
    if(!isPlan)mediaBusy=true;
    try{
-    const input=await body(req,path.endsWith('/extract')?11200000:150000);
+    const isCards=path.endsWith('/cards');
+    const input=await body(req,isCards||path.endsWith('/extract')?11200000:150000);
     if((await admin()).id!==user.id)fail(403,'로그인을 확인하세요.');
-    const result=isPlan?await adapt(input):path.endsWith('/link')?await fetchReel(input.url,fetch,{allowCaption:input.allowCaption===true}):await extract(input);
+    const result=isPlan?await adapt(input):isCards?await extractCards(input):
+     path.endsWith('/link')?await fetchReel(input.url,fetch,{allowCaption:input.allowCaption===true,allowCards:input.allowCards===true}):await extract(input);
     if((await admin()).id!==user.id)fail(403,'로그인을 확인하세요.');
     if(Buffer.isBuffer(result)){
      res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':result.length,'Cache-Control':'no-store','Cross-Origin-Resource-Policy':'same-origin'});

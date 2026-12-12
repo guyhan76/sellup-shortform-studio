@@ -233,8 +233,8 @@ try{
   await el('refHead').waitFor();
   ok(sourcePayload.reference.action==='손동작'&&sourcePayload.reference.spoken==='참고 대사'&&!sourcePayload.url&&await fits(ref),width+' px reel text and movement survive review');
   await ref.reload();
-  await el('reelFile').waitFor();
   await ref.locator('[data-source=file]').click();
+  await el('reelFile').waitFor();
   // Local, synthetic WebM with a tone, no microphones or external media.
   const movie=Buffer.from(await ref.evaluate(async()=>{
    const c=document.createElement('canvas');c.width=100;c.height=160;
@@ -264,6 +264,51 @@ try{
   await el('extractOK').check();await el('extractReel').click();
   await el('spoken').waitFor({timeout:20000});
   ok(reads===1&&extracted.audio.startsWith('UklG')&&extracted.frames.length>=2&&extracted.frames[0].jpg.startsWith('/9j')&&await el('spoken').inputValue()==='테스트 음성'&&!await el('extractOK').isChecked(),width+' px real WAV and JPEG extraction, mock transcript');
+  await ref.reload();
+  const images=await ref.evaluate(()=>['여행 전 확인','컵을 접어요','게시물 본문'].map((title,i)=>{
+   const c=document.createElement('canvas');c.width=480;c.height=600;
+   const ctx=c.getContext('2d');ctx.fillStyle=['#ffffff','#ffeddd','#eeeeff'][i];ctx.fillRect(0,0,480,600);
+   ctx.fillStyle='#202020';ctx.font='bold 32px sans-serif';ctx.fillText(title,20,120);
+   return c.toDataURL('image/png');
+  }));
+  let cardCalls=0,cardPayload;
+  await ref.route('**/api/reference/cards',r=>{
+   cardCalls++;cardPayload=r.request().postDataJSON();
+   return r.fulfill({json:{count:2,slides:'1장 · 여행 전 확인\\n2장 · 컵을 접어요',scenes:'2장 · 접이식 컵',caption:cardPayload.captionImage?'게시물 본문':''}});
+  });
+  await ref.route('**/api/reference/link',r=>r.fulfill({json:{kind:'cards',photos:images.slice(0,2),caption:'링크의 원문'}}),{times:1});
+  await el('reelUrl').fill('https://www.instagram.com/p/example_album/');
+  await el('loadReel').click();
+  await el('cardStrip').locator('img').last().waitFor();
+  ok(await el('refCaption').inputValue()==='링크의 원문'&&await el('slides').isVisible()&&await el('fileRow').isHidden()&&await fits(ref),width+' px link detects album, populates caption and previews');
+  await el('extractCards').click();
+  ok(!cardCalls&&!await el('slides').inputValue(),width+' px link preview never triggers paid analysis');
+  await el('cardOK').check();await el('extractCards').click();
+  await el('cardStatus').filter({hasText:'추출 완료'}).waitFor();
+  ok(cardCalls===1&&cardPayload.photos.length===2&&!cardPayload.captionImage&&!JSON.stringify(cardPayload).includes('링크의 원문')&&await el('refCaption').inputValue()==='링크의 원문'&&await el('cardScenes').inputValue()==='2장 · 접이식 컵'&&!await el('cardOK').isChecked(),width+' px separate photo descriptions and existing caption retained');
+  await el('slides').fill('수정한 문구');
+  await el('refNext').click();
+  await el('refTopic').fill('휴대 컵');await el('adaptOK').check();await el('adaptScript').click();
+  await el('refHead').waitFor();
+  ok(sourcePayload.reference.slides==='수정한 문구'&&sourcePayload.reference.scenes.includes('접이식 컵')&&sourcePayload.format==='cardnews'&&!JSON.stringify(sourcePayload).includes('/9j')&&await fits(ref),width+' px edit and adapt without original images');
+  await ref.reload();
+  await el('reelUrl').fill('https://www.instagram.com/p/another_album/');await el('loadReel').click();
+  await el('switchCards').click();
+  const photoFile=i=>({name:'card-'+i+'.png',mimeType:'image/png',buffer:Buffer.from(images[i].split(',')[1],'base64')});
+  await el('cardFiles').setInputFiles([photoFile(1),photoFile(0)]);
+  await el('cardStrip').locator('img').last().waitFor();
+  const lastPhoto=await el('cardStrip').locator('img').last().getAttribute('src');
+  await el('cardOK').check();await ref.getByRole('button',{name:'2장 앞으로'}).click();
+  ok(await el('cardStrip').locator('img').first().getAttribute('src')===lastPhoto&&!await el('cardOK').isChecked(),width+' px offline reorder resets consent');
+  await el('captionFile').setInputFiles(photoFile(2));await el('captionPreview').waitFor();
+  await el('cardOK').check();await el('extractCards').click();await el('cardStatus').filter({hasText:'추출 완료'}).waitFor();
+  ok(cardCalls===2&&cardPayload.photos[0]===lastPhoto.split(',')[1]&&cardPayload.captionImage.startsWith('/9j')&&await el('refCaption').inputValue()==='게시물 본문'&&await fits(ref),width+' px failed link to multi-photo and caption screenshot');
+  await el('slides').fill('꼭 보존할 수기 문구');
+  await ref.route('**/api/reference/cards',r=>r.fulfill({status:502,json:{error:'일시적 판독 실패'}}),{times:1});
+  ref.once('dialog',d=>d.accept());
+  await el('cardOK').check();await el('extractCards').click();
+  await el('cardStatus').filter({hasText:'일시적 판독 실패'}).waitFor();
+  ok(await el('slides').inputValue()==='꼭 보존할 수기 문구'&&await el('refCaption').inputValue()==='게시물 본문'&&!await el('cardOK').isChecked(),width+' px failed analysis preserves user edits');
   await ref.close();
 
   await back();
