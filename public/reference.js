@@ -248,7 +248,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   if(next&&next.url===loadedUrl)return;
   resetTextStatus();
   if(media)clearVideo();
-  if(src==='link'&&next)$('reelText').open=true;
+  if(src==='link'&&next?.platform==='youtube')$('reelText').open=true;
   if((loadedUrl||next)&&hasCopy())stale=true;
   loadedUrl=loadedPlatform='';$('publicTitle').value='';toggle('publicInfo',false);
   say('mediaStatus','');toggle('fileRow',false);toggle('switchCards',false);
