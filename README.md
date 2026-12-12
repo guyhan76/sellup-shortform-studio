@@ -4,7 +4,7 @@
 
 ## 광고 대본과 강의 자료
 
-[숏폼 기획 지침](AGENTS.md) · [Claude용 지침](CLAUDE.md) · [1·2차 강의 자료 14개와 실습 목록](docs/training/README.md)
+[숏폼 기획 지침](AGENTS.md) · [Claude용 지침](CLAUDE.md) · [1·2차 강의 자료 14개와 실습 제출본 2개](docs/training/README.md)
 
 ## 구성
 - `public/index.html`: PC/모바일 반응형 웹. 대시보드, 콘텐츠, 거래처, 일정, 자료실, 고객 포털, 로그인/초대.
