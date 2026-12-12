@@ -1,4 +1,4 @@
-import {parseReferenceLink,networks,transcriptText} from './link-tools.mjs';
+import {parseReferenceLink,networks,transcriptText,stripTimestamps} from './link-tools.mjs';
 export function setupReferences({api,showQuality,getClient,legacyBusy}){
  const $=id=>document.getElementById(id);
  const val=id=>$(id).value.trim();
@@ -214,6 +214,12 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   if(hasCopy())say('mediaStatus','기존 원문을 유지했습니다. 새 링크의 내용과 일치하는지 확인하세요.');
   updateNext();
  };
+ $('cleanTimes').onclick=()=>{
+  const original=val('spoken'),clean=stripTimestamps(original);
+  if(!clean||!confirm('각 줄 앞의 시간 표시를 지울까요?'))return;
+  $('spoken').value=clean;updateNext();
+  say('textStatus','시간 표시를 지웠습니다. 대사를 확인하세요.');
+ };
  $('textFile').onchange=()=>{
   const file=$('textFile').files[0];if(!file)return;
   $('textFile').value='';
@@ -269,10 +275,11 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    if(!res.ok)reason((await res.json()).error);
    if(res.headers.get('content-type')?.includes('application/json')){
     const data=await res.json();
-    if(data.kind==='metadata'){
+    if(data.kind==='metadata'||data.kind==='link'){
+     const linkOnly=data.kind==='link'&&data.platform==='tiktok';
      const p=parseReferenceLink(data.url);
      if(!p||p.short||p.platform!==requested.platform||p.platform!==data.platform||(!requested.short&&p.url!==requested.url)||
-        !['youtube','tiktok'].includes(p.platform)||!data.title)reason('영상 정보를 확인할 수 없습니다.');
+        !['youtube','tiktok'].includes(p.platform)||(!linkOnly&&!data.title))reason('영상 정보를 확인할 수 없습니다.');
      if(src==='cards'&&!source('link',false,true))return say('mediaStatus','기존 카드뉴스를 유지했습니다.');
      if(stale&&hasCopy()){
       if(!confirm('이전 원문을 지우고 새 영상 정보로 교체할까요?'))return say('mediaStatus','기존 원문을 유지했습니다.');
@@ -280,10 +287,11 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
      }
      if(val('publicTitle')&&val('publicTitle')!==data.title&&!confirm('수정한 공개 정보를 다시 불러올까요?'))return say('mediaStatus','기존 입력을 유지했습니다.');
      loadedUrl=p.url;loadedPlatform=p.platform;stale=false;
-     $('reelUrl').value=loadedUrl;updateLink();$('publicTitle').value=data.title;
+     $('reelUrl').value=loadedUrl;updateLink();$('publicTitle').value=linkOnly?'':data.title;
      say('titleLabel',p.platform==='youtube'?'유튜브 영상 제목':'틱톡 게시 문구');
-     toggle('publicInfo',true);toggle('fileRow',!media);toggle('switchCards',false);
+     toggle('publicInfo',!linkOnly);toggle('fileRow',!media);toggle('switchCards',false);
      $('reelText').open=true;updateNext();say('sourceNotice','');
+     if(linkOnly)return say('mediaStatus','틱톡 영상 주소를 확인했습니다. 공개 문구가 없어 영상이나 자막 파일이 필요합니다.');
      say('mediaStatus',(p.platform==='youtube'?'제목':'게시 문구')+'만 불러왔습니다. 대사는 영상이나 자막 파일로 추가하세요.');
      return;
     }
@@ -400,7 +408,8 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   return r.caption?'게시 정보만':r.platform==='youtube'?'제목만':'게시 문구만';
  }
  function updateNext(){
-  const r=sourceData();
+  const r=sourceData(),spoken=val('spoken');
+  toggle('cleanTimes',!!spoken&&/(?:^|\n)\s*(?:\d{1,2}:)?\d{1,2}:[0-5]\d(?:\s|$)/.test(spoken)&&!!stripTimestamps(spoken));
   say('refNext',r.kind==='metadata'?infoLabel(r)+'으로 기획하기':r.kind==='caption'?'캡션만으로 각색하기':'원문 확인하고 각색하기');
  }
  function destination(){

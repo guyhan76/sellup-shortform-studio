@@ -1,4 +1,4 @@
-import {parseReferenceLink,transcriptText} from './public/link-tools.mjs';
+import {parseReferenceLink,transcriptText,stripTimestamps} from './public/link-tools.mjs';
 import assert from 'node:assert/strict';
 import {fetchReel,permalink} from './reel-source.mjs';
 import {adapt,extract,extractCards,referenceBrief} from './reference.mjs';
@@ -229,4 +229,10 @@ for(const patch of [{reference:{...titleRef,platform:'unknown'}},{reference:{...
 ok(true,'Require known platforms and nonempty title');
 const mixed=referenceBrief({...input,reference:{...titleRef,kind:'reel',spoken:'사용자 대사'}});
 ok(mixed.reference.spoken==='사용자 대사'&&mixed.reference.publicTitle==='소개 영상'&&!mixed.reference.url,'User transcript remains distinct from metadata');
+const embed=id=>Response.json({type:'video',provider_name:'TikTok',embed_product_id:id,html:'ignored'});
+assert.deepEqual(await fetchReel(tik,async()=>embed('7123456789012345678')),{kind:'link',platform:'tiktok',url:tik});
+ok(true,'TikTok embed-only response verifies link without fake post copy');
+await assert.rejects(fetchReel(tik,async()=>embed('7000000000000000000')),e=>e.status===422);
+ok(true,'TikTok embed id mismatch rejected');
+ok(stripTimestamps('0:00\n첫 줄\n00:03 다음 줄\n약속은 09:30\n1:02:03 끝')==='첫 줄\n다음 줄\n약속은 09:30\n끝','Optional pasted transcript cleanup preserves times in dialogue');
 console.log(n+' reference checks passed.');

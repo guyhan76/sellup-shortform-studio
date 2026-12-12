@@ -149,7 +149,11 @@ async function publicInfo(parsed,fetcher){
   if(!response.ok||!/^application\/json\b/i.test(response.headers.get('content-type')||'')||
      Number(response.headers.get('content-length'))>65536){await response.body?.cancel();throw Error()}
   const info=JSON.parse((await limited(response,65536)).toString('utf8'));
-  if(info?.type!=='video'||info.provider_name?.toLowerCase()!==parsed.platform||typeof info.title!=='string')throw Error();
+  if(info?.type!=='video'||info.provider_name?.toLowerCase()!==parsed.platform)throw Error();
+  if(!yt&&info.embed_product_id!=null&&String(info.embed_product_id)!==parsed.url.split('/').at(-1))throw Error();
+  if(!yt&&info.embed_product_id&&(info.title==null||info.title===''))
+   return {kind:'link',platform:parsed.platform,url:parsed.url};
+  if(typeof info.title!=='string')throw Error();
   // Never forward HTML, scripts, account links or a media URL from the provider.
   const title=info.title.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim();
   if(!title||title.length>3000)throw Error();

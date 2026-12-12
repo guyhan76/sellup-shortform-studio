@@ -52,3 +52,8 @@ export function transcriptText(raw,format){
  if(result.length>9000)throw Error('원문이 9,000자를 넘습니다. 필요한 구간만 선택하세요.');
  return result;
 }
+
+// Opt-in cleanup for timestamped transcripts pasted from the original page.
+export function stripTimestamps(raw){
+ return raw.split(/\r?\n/).map(s=>s.replace(/^\s*(?:\d{1,2}:)?\d{1,2}:[0-5]\d(?:\s+|$)/,'')).filter(s=>s.trim()).join('\n');
+}
