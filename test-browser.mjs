@@ -1,5 +1,6 @@
 // Chrome in GitHub CI, disposable SQLite, all provider traffic intercepted.
 import {chromium} from 'playwright';
+import {brief,rulePlan} from './planning.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
@@ -57,7 +58,7 @@ try{
   const field=name=>page.locator('#modal-form [name="'+name+'"]');
   const nav=key=>page.locator(':is(aside,.mobile-nav) [data-nav="'+key+'"]:visible').click();
   const fits=async (p,selector='html')=>p.locator(selector).evaluate(e=>e.scrollWidth<=e.clientWidth+1);
-  await page.goto(base);
+  await page.goto(base+(width===375?'/studio-tools#plan':'/?next=plan'));
   const heading=page.getByRole('heading',{name:'숏폼광고대행 관리센터',exact:true});
   await heading.waitFor();
   for(const w of width===375?[320,360,375]:[width]){
@@ -67,6 +68,9 @@ try{
   await page.getByLabel('이메일').fill('admin@example.test');
   await page.getByLabel('비밀번호').fill(password);
   await page.getByRole('button',{name:'로그인'}).click();
+  await page.locator('#planner').waitFor();
+  ok(page.url()===base+'/studio-tools#plan'&&await fits(page),width+' px anonymous direct link resumes on the planner');
+  await page.getByRole('link',{name:/관리센터/}).click();
   await nav('clients');
   await page.locator('[data-action="new-client"]').click();
   const email='customer'+width+'@example.test';
@@ -123,12 +127,51 @@ try{
   for(const [key,value] of Object.entries({topic:title,problem:'매일 컵을 바꾸시나요?',benefit:'손잡이를 골라 사용'})){
    await page.locator('#planForm [name="'+key+'"]').fill(value);
   }
+  await page.locator('#copyBrand').click();
+  ok((await page.locator('[name=tone]').inputValue()).includes('차분한 설명'),width+' px selected brand values copied into editable fields');
+  await page.locator('#planForm [name=type]').selectOption('노출형');
   await page.locator('#planForm button[type=submit]').click();
   await page.locator('#draftScript').waitFor();
   const script=await page.locator('#draftScript').inputValue();
   ok(['【헤드카피】','【인트로】','【본문】','【CTA】','촬영:'].every(t=>script.includes(t)),width+' px timed plan and filming directions');
+  ok(script.includes('편집:')&&await fits(page)&&await page.locator('#revisePlan').isHidden(),width+' px disabled AI and edit cues');
   await page.locator('#savePlan').click();
   await page.getByText(/내부 기획으로 저장했습니다/).waitFor();
+  // Isolated UI-only fixture. The server stays in disabled mode for the entire run.
+  const aiPage=await context.newPage();
+  await aiPage.route('**/api/planning-config',route=>route.fulfill({json:{ai:true}}));
+  const requests=[];
+  await aiPage.route('**/api/plan',route=>{
+   const data=route.request().postDataJSON();requests.push(data);
+   if(requests.length===2)return route.fulfill({status:502,json:{error:'모의 응답 오류'}});
+   const plan=rulePlan(brief(data));
+   return route.fulfill({json:{...plan,mode:'ai',concept:'예시',review:'모의 검토 '+requests.length}});
+  });
+  await aiPage.goto(base+'/?next=plan');
+  await aiPage.locator('#mode').selectOption('ai');
+  for(const [key,value] of Object.entries({topic:title,problem:'어떤 손잡이가 편한가요?',benefit:'손에 맞게 선택'})){
+   await aiPage.locator('#planForm [name="'+key+'"]').fill(value);
+  }
+  const consent=aiPage.locator('input[name=consent]');
+  await aiPage.locator('#generatePlan').click();
+  ok(!requests.length&&await consent.isVisible(),width+' px explicit AI consent required');
+  await consent.check();
+  await aiPage.locator('#generatePlan').click();
+  await aiPage.getByText('모의 검토 1').waitFor();
+  const draft=aiPage.locator('#draftScript');
+  await draft.fill('직접 편집한 원고');
+  await aiPage.locator('#revisePlan').click();
+  await aiPage.locator('#changes').fill('첫마디 압축');
+  await consent.check();
+  await aiPage.locator('#generatePlan').click();
+  await aiPage.getByText('모의 응답 오류').waitFor();
+  ok(await draft.inputValue()==='직접 편집한 원고'&&!await consent.isChecked()&&requests[1].revision.script==='직접 편집한 원고',width+' px failed revision preserves edits and clears consent');
+  await consent.check();
+  await aiPage.locator('#generatePlan').click();
+  await aiPage.getByText('모의 검토 3').waitFor();
+  await aiPage.locator('#restorePlan').click();
+  ok(await draft.inputValue()==='직접 편집한 원고'&&await fits(aiPage)&&requests.length===3,width+' px restore last draft without another request');
+  await aiPage.close();
   await back();
   await nav('schedule');
   await page.locator('[data-action="new-event"]').click();
@@ -152,11 +195,17 @@ try{
   await customer.locator('[name=password]').fill(randomUUID());
   await customer.locator('#auth-form button').click();
   await customer.getByText('공유된 콘텐츠가 없습니다.').waitFor();
+  await customer.goto(base+'/?next=plan');
+  await customer.getByText('공유된 콘텐츠가 없습니다.').waitFor();
+  ok(await customer.locator('#planForm').count()===0,width+' px customer planning shortcut stays in portal');
   await customer.getByRole('button',{name:'제작 일정'}).click();
   await customer.getByText('촬영 '+width,{exact:true}).waitFor();
   await customer.getByRole('button',{name:'자료실'}).click();
   ok(await customer.locator('a[href*="/folders/private"]').count()===0&&await customer.locator('a[href*="/folders/"]').count()===2,width+' px separate customer sees schedule and only shared folders');
   await nav('contents');
+  await edit();
+  ok(await field('type').inputValue()==='노출형',width+' px chosen draft type persists');
+  await page.getByRole('button',{name:'취소',exact:true}).click();
   for(const stage of ['촬영','편집']){
    await edit();await field('stage').selectOption({label:stage});await save(page);
   }
