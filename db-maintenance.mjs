@@ -32,6 +32,10 @@ async function run(){
    // Old backups can predate customer revocation or invite usage. Do not revive them.
    // The operator must verify customer permissions and deliberately re-enable accounts.
    copy.exec('BEGIN IMMEDIATE; DELETE FROM sessions; UPDATE invites SET used=1; UPDATE users SET active=0 WHERE role=\'client\'; COMMIT;');
+   // Restoring a snapshot must not revive already used recovery codes.
+   for(const row of copy.prepare("SELECT id,pwd FROM users WHERE role='admin'").all()){
+    if(row.pwd.includes(':rc1:'))copy.prepare('UPDATE users SET pwd=? WHERE id=?').run(row.pwd.split(':rc1:')[0],row.id);
+   }
    validate(copy);
   }
   copy.exec('PRAGMA journal_mode=DELETE;');copy.close();copy=undefined;

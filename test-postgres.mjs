@@ -43,8 +43,9 @@ async function restoreDrill(){
    await q.unsafe('DELETE FROM studio_private.sessions');
    await q.unsafe('UPDATE studio_private.invites SET used=1');
    await q.unsafe("UPDATE studio_private.users SET active=0 WHERE role='client'");
+   await q.unsafe("UPDATE studio_private.users SET pwd=split_part(pwd,':rc1:',1) WHERE role='admin'");
   });
-  const [row]=await restored.unsafe("SELECT (SELECT count(*) FROM studio_private.sessions)+(SELECT count(*) FROM studio_private.invites WHERE used=0)+(SELECT count(*) FROM studio_private.users WHERE role='client' AND active=1) AS remaining");
+  const [row]=await restored.unsafe("SELECT (SELECT count(*) FROM studio_private.sessions)+(SELECT count(*) FROM studio_private.invites WHERE used=0)+(SELECT count(*) FROM studio_private.users WHERE (role='client' AND active=1) OR pwd LIKE '%:rc1:%') AS remaining");
   ok(Number(row.remaining)===0&&JSON.stringify(original)===JSON.stringify(await snapshot(root)),'Recovery quarantines sessions, invites and clients on the copy alone');
  }finally{await restored.end({timeout:2});archive.fill(0)}
 }

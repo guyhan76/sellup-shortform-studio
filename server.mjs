@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {issueRecovery,validRecovery} from './admin-recovery.mjs';
 import {serveBrand} from './brand-assets.mjs';
 import { initialAdminCredentials } from './admin-config.mjs';
 import { normalizeDriveLink } from './drive-links.mjs';
@@ -72,6 +73,14 @@ function select(v,arr){assert(arr.includes(v),'선택값을 확인하세요.');r
 async function getRow(kind,id){const r=await db.prepare(`SELECT payload FROM ${kind} WHERE id=?`).get(id);return r?JSON.parse(r.payload):null}
 const pick=(x,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(x,k)).map(k=>[k,x[k]]));
 async function audit(user,action,target,detail=''){await db.prepare('INSERT INTO audit(user_id,action,target,ts,detail) VALUES(?,?,?,?,?)').run(user.id,action,target,Date.now(),detail)}
+async function replaceAdminPassword(user,next,action,output){
+ assert(passOK(next)&&next.trim().length>=12,'새 비밀번호는 앞뒤 공백 제외 12~200자로 입력하세요.');
+ assert(!checkPassword(next,user.pwd),'현재와 다른 비밀번호를 입력하세요.');
+ await db.prepare("UPDATE users SET pwd=? WHERE id=? AND role='admin' AND active=1").run(passwordHash(next),user.id);
+ await db.prepare('DELETE FROM sessions WHERE user_id=?').run(user.id);
+ await audit(user,action,user.id);
+ output.setHeader('Set-Cookie',`sl_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production?'; Secure':''}`);
+}
 async function sessionUser(req){const token=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('sl_session='))?.slice(11);if(!token||!/^[a-f0-9]{64}$/.test(token))return null;return await db.prepare('SELECT u.id,u.email,u.role,u.client_id AS clientId FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires>? AND u.active=1').get(hash(token),Date.now())||null}
 async function setSession(res,user){await db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());const t=rand();await db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(hash(t),user.id,Date.now()+7*864e5);res.setHeader('Set-Cookie',`sl_session=${t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800${production?'; Secure':''}`)}
 async function requireUser(req){const u=await sessionUser(req);if(!u)fail(401,'로그인이 필요합니다.');return u}
@@ -168,6 +177,14 @@ const server=http.createServer(async(req,res)=>{
   // Buffer cookies/body until the DB transaction commits successfully.
   const reply=await db.transaction(async()=>{
   const headers={};const output={setHeader:(k,v)=>{headers[k]=v}};
+  if(action==='recover-admin'){
+   rate(req,'recover-admin');
+   const email=txt(f.email,254).toLowerCase();
+   const admin=await db.prepare("SELECT id,pwd FROM users WHERE email=? AND role='admin' AND active=1").get(email);
+   if(!validRecovery(admin,f.code))fail(403,'이메일과 유효한 복구 코드를 확인하세요.');
+   await replaceAdminPassword(admin,f.nextPassword,'admin_password_recovered',output);
+   return {body:{ok:true},headers};
+  }
   if(action==='login'){
    rate(req,'login');const em=txt(f.email,254).toLowerCase(),p=typeof f.password==='string'&&f.password.length<=200?f.password:'';const u=await db.prepare('SELECT * FROM users WHERE email=? AND active=1').get(em);if(!checkPassword(p,u?.pwd||dummyHash)||!u)fail(401,'이메일 또는 비밀번호가 올바르지 않습니다.');await setSession(output,u);return {body:{ok:true},headers};
   }
@@ -175,6 +192,20 @@ const server=http.createServer(async(req,res)=>{
    rate(req,'accept');const token=txt(f.token,64),email=txt(f.email,254).toLowerCase();assert(/^[a-f0-9]{64}$/.test(token)&&emailOK(email)&&passOK(f.password),'초대 정보와 12자 이상의 비밀번호를 확인하세요.');const h=hash(token),inv=await db.prepare('SELECT * FROM invites WHERE token_hash=? AND used=0 AND expires>?').get(h,Date.now());if(!inv||inv.email!==email)fail(403,'유효하지 않거나 만료된 초대 링크입니다.');if(await db.prepare('SELECT id FROM users WHERE email=? OR client_id=?').get(email,inv.client_id))fail(409,'이미 활성화된 계정입니다.');const u={id:rand(),email,role:'client',client_id:inv.client_id};await db.prepare('INSERT INTO users(id,email,pwd,role,client_id) VALUES(?,?,?,?,?)').run(u.id,email,passwordHash(f.password),'client',inv.client_id);await db.prepare('UPDATE invites SET used=1 WHERE client_id=?').run(inv.client_id);await audit(u,'accept_invite',inv.client_id);await setSession(output,u);return {body:{ok:true},headers};
   }
   const u=await requireUser(req);
+  if(action==='change-password'||action==='issue-recovery'){
+   requireAdmin(u);
+   rate(req,'reauth:'+u.id);
+   const admin=await db.prepare("SELECT id,pwd FROM users WHERE id=? AND active=1 AND role='admin'").get(u.id);
+   if(!admin||!passOK(f.currentPassword)||!checkPassword(f.currentPassword,admin.pwd))fail(403,'현재 비밀번호를 확인하세요.');
+   if(action==='change-password'){
+    await replaceAdminPassword(admin,f.nextPassword,'admin_password_changed',output);
+    return {body:{ok:true},headers};
+   }
+   const {pwd,code,expires}=issueRecovery(admin);
+   await db.prepare('UPDATE users SET pwd=? WHERE id=?').run(pwd,admin.id);
+   await audit(u,'recovery_code_issued',admin.id);
+   return {body:{code,expires},headers};
+  }
   if(action==='logout'){const token=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('sl_session='))?.slice(11);if(token)await db.prepare('DELETE FROM sessions WHERE token_hash=?').run(hash(token));output.setHeader('Set-Cookie',`sl_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production?'; Secure':''}`);return {body:{ok:true},headers}}
   if(action==='review'){
    if(u.role!=='client')fail(403,'고객 계정에서만 검수할 수 있습니다.');const cid=uid(f.id);
