@@ -4,6 +4,7 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import postgres from 'postgres';
+import {dumpStudio,isolatedRestore,seal,unseal,quarantine} from './postgres-backup.mjs';
 const adminUrl=process.env.STUDIO_TEST_DATABASE_ADMIN_URL;
 const parsed=new URL(adminUrl||'');
 if(process.env.CI!=='true'||parsed.hostname!=='127.0.0.1'||parsed.pathname!=='/studio_ci'||parsed.username!=='postgres')throw Error('Postgres integration test requires disposable localhost studio_ci in CI.');
@@ -21,7 +22,13 @@ async function restoreDrill(){
  assert(process.env.GITHUB_ACTIONS==='true'&&/^[0-9a-f]{12,64}$/.test(container));
  const run=(args,input)=>execFileSync('docker',['exec','-i','-u','postgres',container,...args],{input,timeout:20000});
  const dbName='studio_restore_check';
- const archive=run(['pg_dump','-Fc','--schema=studio_private','studio_ci']);
+ const archive=dumpStudio(run,'studio_ci'),key=randomBytes(32);
+ const protectedCopy=seal(archive,key);
+ const checked=unseal(protectedCopy,key);
+ const local=isolatedRestore(run,checked);
+ const result=run(['psql','-XAt','-d',local,'-c',"SELECT count(*) FROM studio_private.users WHERE (role='client' AND active=1) OR pwd LIKE '%:rc1:%'"]).toString().trim();
+ ok(result==='0'&&checked.equals(archive),'Encrypted backup restores into a new quarantined database');
+ checked.fill(0);key.fill(0);
  run(['createdb',dbName]);
  run(['pg_restore','--exit-on-error','--single-transaction','-d',dbName],archive);
  const url=new URL(adminUrl);url.pathname='/'+dbName;
@@ -39,12 +46,7 @@ async function restoreDrill(){
   ok(JSON.stringify(original)===JSON.stringify(copy)&&copy.find(([k])=>k==='performance')[1]===1,'Twelve fixture tables match after pg_dump and isolated pg_restore');
   const [acl]=await restored.unsafe("SELECT has_schema_privilege('anon','studio_private','USAGE') AS public_access,has_table_privilege('studio_app','studio_private.clients','SELECT') AS backend");
   ok(!acl.public_access&&acl.backend,'Restored role separation');
-  await restored.begin(async q=>{
-   await q.unsafe('DELETE FROM studio_private.sessions');
-   await q.unsafe('UPDATE studio_private.invites SET used=1');
-   await q.unsafe("UPDATE studio_private.users SET active=0 WHERE role='client'");
-   await q.unsafe("UPDATE studio_private.users SET pwd=split_part(pwd,':rc1:',1) WHERE role='admin'");
-  });
+  await restored.unsafe(quarantine);
   const [row]=await restored.unsafe("SELECT (SELECT count(*) FROM studio_private.sessions)+(SELECT count(*) FROM studio_private.invites WHERE used=0)+(SELECT count(*) FROM studio_private.users WHERE (role='client' AND active=1) OR pwd LIKE '%:rc1:%') AS remaining");
   ok(Number(row.remaining)===0&&JSON.stringify(original)===JSON.stringify(await snapshot(root)),'Recovery quarantines sessions, invites and clients on the copy alone');
  }finally{await restored.end({timeout:2});archive.fill(0)}

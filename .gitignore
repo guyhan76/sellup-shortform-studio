@@ -25,3 +25,9 @@ node_modules/
 .DS_Store
 Thumbs.db
 coverage/
+
+*.studioenc
+*.pgdump
+*.dump
+*.pgpass
+pgpass.conf
