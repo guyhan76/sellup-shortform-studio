@@ -13,7 +13,7 @@ let checks=0;const ok=(condition,description)=>{assert.ok(condition,description)
 const userUrl=new URL(adminUrl);userUrl.username='studio_app';userUrl.password=appPassword;
 const env={...process.env,STUDIO_DB_MODE:'postgres',STUDIO_TEST_USE_POSTGRES:'1',STUDIO_DATABASE_URL:userUrl.toString(),STUDIO_DB_TEST_INSECURE:'1',NODE_ENV:'test',ADMIN_EMAIL:'admin@example.test',ADMIN_PASSWORD:pw};
 const procs=new Set();
-async function reset(){await root.unsafe('TRUNCATE studio_private.payments,studio_private.contracts,studio_private.review_history,studio_private.audit,studio_private.sessions,studio_private.invites,studio_private.users,studio_private.contents,studio_private.events,studio_private.clients RESTART IDENTITY')}
+async function reset(){await root.unsafe('TRUNCATE studio_private.performance,studio_private.payments,studio_private.contracts,studio_private.review_history,studio_private.audit,studio_private.sessions,studio_private.invites,studio_private.users,studio_private.contents,studio_private.events,studio_private.clients RESTART IDENTITY')}
 async function stop(proc){if(proc&&proc.exitCode===null&&proc.signalCode===null){const done=new Promise(r=>proc.once('exit',r));proc.kill();await done}procs.delete(proc)}
 async function start(port){const base=`http://127.0.0.1:${port}`;const proc=spawn(process.execPath,['server.mjs'],{env:{...env,PORT:String(port),HOST:'127.0.0.1',APP_ORIGIN:base},stdio:['ignore','ignore','inherit']});procs.add(proc);for(let n=0;n<150;n++){try{if((await fetch(base+'/health')).ok)return {proc,base}}catch{}if(proc.exitCode!==null)throw Error('Postgres server exited');await new Promise(r=>setTimeout(r,50))}throw Error('Postgres server did not start')}
 async function call(server,action,body,cookie){const r=await fetch(server.base+'/api/'+action,{method:body===undefined?'GET':'POST',headers:{Origin:server.base,'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]}}
@@ -25,7 +25,7 @@ try{
  const grants=await root.unsafe("SELECT rolname, has_schema_privilege(rolname,'studio_private','USAGE') AS can_use, has_table_privilege(rolname,'studio_private.users','SELECT') AS can_read FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role','studio_app')");
  ok(grants.filter(x=>x.rolname!=='studio_app').length===3&&grants.filter(x=>x.rolname!=='studio_app').every(x=>!x.can_use&&!x.can_read),'API roles have no schema or users access');
  ok(grants.find(x=>x.rolname==='studio_app')?.can_read,'Dedicated backend role can access its data');
- for(const file of ['test.mjs','test-review.mjs','test-finance.mjs']){await reset();const r=spawnSync(process.execPath,[file],{env,stdio:'inherit',timeout:90000});assert.equal(r.status,0,`${file} failed on Postgres`);ok(true,`${file} existing suite passes with PostgreSQL`)}
+ for(const file of ['test.mjs','test-review.mjs','test-finance.mjs','test-studio-tools.mjs']){await reset();const r=spawnSync(process.execPath,[file],{env,stdio:'inherit',timeout:90000});assert.equal(r.status,0,`${file} failed on Postgres`);ok(true,`${file} existing suite passes with PostgreSQL`)}
  await reset();let a=await start(4195),b=await start(4196);
  ok(Number((await root.unsafe("SELECT count(*) AS n FROM studio_private.users WHERE role='admin'"))[0].n)===1,'Two servers share one administrator');
  const ac=(await call(a,'login',{email:'admin@example.test',password:pw})).cookie;assert.ok(ac);

@@ -1,6 +1,8 @@
 import http from 'node:http';
 import { normalizeDriveLink } from './drive-links.mjs';
 import { financeState, financeAction, deliveryDate } from './finance.mjs';
+import { brief, generatePlan, aiEnabled } from './planning.mjs';
+import { saveMetric, report } from './performance.mjs';
 import { openDatabase } from './db-adapter.mjs';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, resolve, relative, isAbsolute, sep } from 'node:path';
@@ -9,7 +11,7 @@ import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypt
 const ROOT=dirname(fileURLToPath(import.meta.url));
 const PORT=Number(process.env.PORT||4173),HOST=process.env.HOST||'127.0.0.1',production=process.env.NODE_ENV==='production';
 const DB_MODE=process.env.STUDIO_DB_MODE||'sqlite';
-const ORIGIN=process.env.APP_ORIGIN||`http://${HOST}:${PORT}`;
+const ORIGIN=process.env.APP_ORIGIN||process.env.RENDER_EXTERNAL_URL||`http://${HOST}:${PORT}`;
 function productionConfig(){
  let origin;try{origin=new URL(ORIGIN)}catch{throw Error('Invalid APP_ORIGIN.')}
  if(origin.protocol!=='https:'||origin.origin!==ORIGIN||origin.username||origin.password)throw Error('Production requires a canonical HTTPS APP_ORIGIN (no path or trailing slash).');
@@ -40,7 +42,9 @@ CREATE TABLE IF NOT EXISTS review_history(id INTEGER PRIMARY KEY, content_id TEX
 CREATE INDEX IF NOT EXISTS idx_review_history_content ON review_history(content_id,id);
 CREATE TABLE IF NOT EXISTS contracts(id TEXT PRIMARY KEY,client_id TEXT NOT NULL REFERENCES clients(id),month TEXT NOT NULL,payload TEXT NOT NULL,created INTEGER NOT NULL,UNIQUE(client_id,month));
 CREATE TABLE IF NOT EXISTS payments(id TEXT PRIMARY KEY,client_id TEXT NOT NULL REFERENCES clients(id),contract_id TEXT NOT NULL REFERENCES contracts(id),payload TEXT NOT NULL,created INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS idx_payments_contract ON payments(contract_id);`;
+CREATE INDEX IF NOT EXISTS idx_payments_contract ON payments(contract_id);
+CREATE TABLE IF NOT EXISTS performance(id TEXT PRIMARY KEY,client_id TEXT NOT NULL REFERENCES clients(id),content_id TEXT NOT NULL REFERENCES contents(id),month TEXT NOT NULL,shared INTEGER NOT NULL,payload TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_performance_month ON performance(month,client_id);`;
 let db;try{db=await openDatabase({mode:DB_MODE,dbPath,sqliteSchema,production})}catch(e){console.error('Database initialization failed:',e.code||e.name);process.exit(1)};
 const rand=()=>randomBytes(32).toString('hex');const hash=s=>createHash('sha256').update(s).digest('hex');
 function passwordHash(p){const salt=randomBytes(16).toString('hex');return `${salt}:${scryptSync(p,salt,64).toString('hex')}`}
@@ -118,6 +122,7 @@ const driveConfig=()=>{
  const enabled=/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)&&/^[A-Za-z0-9_-]{20,100}$/.test(apiKey)&&/^\d{5,20}$/.test(appId);
  return enabled?{enabled,clientId,apiKey,appId}:{enabled:false};
 };
+const studioAssets=new Map([['/studio-tools',['public/studio-tools.html','text/html; charset=utf-8']],['/studio-tools.js',['public/studio-tools.js','text/javascript; charset=utf-8']]]);
 const pickerAssets=new Map([['/drive-picker', ['public/drive-picker.html','text/html; charset=utf-8']],['/drive-picker.js',['public/drive-picker.js','text/javascript; charset=utf-8']],['/drive-selection.mjs',['public/drive-selection.mjs','text/javascript; charset=utf-8']],['/drive-links.mjs',['drive-links.mjs','text/javascript; charset=utf-8']]]);
 const scriptHash=createHash('sha256').update(html.toString().split('<script>')[1].split('</script>')[0]).digest('base64');
 const server=http.createServer(async(req,res)=>{
@@ -127,6 +132,13 @@ const server=http.createServer(async(req,res)=>{
  if(production)res.setHeader('Strict-Transport-Security','max-age=31536000');
  try{
   const path=new URL(req.url,'http://localhost').pathname;
+  if(req.method==='GET'&&studioAssets.has(path)){
+   await db.transaction(async()=>requireUser(req));
+   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+   const [file,type]=studioAssets.get(path);res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});res.end(readFileSync(resolve(ROOT,file)));return;
+  }
+  if(req.method==='GET'&&path==='/api/planning-config'){await db.transaction(async()=>requireAdmin(await requireUser(req)));json(res,200,{ai:aiEnabled()});return}
+  if(req.method==='GET'&&path==='/api/performance-report'){const q=new URL(req.url,'http://localhost').searchParams;const result=await db.transaction(async()=>report(db,await requireUser(req),q.get('month'),q.get('clientId')));json(res,200,result);return}
   if(req.method==='GET'&&(path==='/api/drive-config'||pickerAssets.has(path))){
    await db.transaction(async()=>requireAdmin(await requireUser(req)));
    if(path==='/api/drive-config'){json(res,200,driveConfig());return;}
@@ -139,6 +151,12 @@ const server=http.createServer(async(req,res)=>{
   if(!path.startsWith('/api/')||req.method!=='POST')fail(404,'페이지를 찾을 수 없습니다.');
   if(req.headers.origin!==ORIGIN)fail(403,'요청 출처를 확인할 수 없습니다.');
   const f=await body(req),action=path.slice(5);
+  if(action==='plan'){
+   const u=await db.transaction(async()=>{const u=await requireUser(req);requireAdmin(u);return u});
+   rate(req,'planning:'+u.id);const b=brief(f);if(!['rules','ai'].includes(f.mode))fail(400,'생성 방식을 선택하세요.');
+   if(f.mode==='ai'&&f.consent!==true)fail(400,'외부 AI 전송 및 비용 발생 가능성에 동의해 주세요.');
+   const result=await generatePlan(b,f.mode);await db.transaction(async()=>requireAdmin(await requireUser(req)));json(res,200,result);return;
+  }
   // Buffer cookies/body until the DB transaction commits successfully.
   const reply=await db.transaction(async()=>{
   const headers={};const output={setHeader:(k,v)=>{headers[k]=v}};
@@ -157,6 +175,7 @@ const server=http.createServer(async(req,res)=>{
    const decision=select(f.decision,['approve','changes']),feedback=txt(f.feedback,3000);assert(decision!=='changes'||feedback,'수정 요청 내용을 입력해 주세요.');c.review=decision==='approve'?'승인':'수정 요청';c.stage=decision==='approve'?'승인 완료':'수정 요청';c.feedback=feedback;c.reviewVersion=version;await db.prepare('UPDATE contents SET payload=? WHERE id=? AND client_id=? AND shared=1').run(JSON.stringify(c),cid,u.clientId);await db.prepare('INSERT INTO review_history(content_id,version,decision,feedback,ts) VALUES(?,?,?,?,?)').run(cid,version,decision,feedback,Date.now());await audit(u,'review_'+decision,cid,feedback);return {body:{ok:true},headers};
   }
   requireAdmin(u);
+  if(action==='performance')return {body:await saveMetric(db,f,u,getRow,audit),headers};
   if(['contracts','payments','payment-void'].includes(action))return {body:await financeAction(db,action,f,u,audit),headers};
   if(['clients','contents','events'].includes(action)){return {body:await saveRecord(action,f,u),headers}}
   if(action==='access'){
