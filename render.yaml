@@ -27,3 +27,9 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
+      - key: GOOGLE_PICKER_CLIENT_ID
+        sync: false
+      - key: GOOGLE_PICKER_API_KEY
+        sync: false
+      - key: GOOGLE_PICKER_APP_ID
+        sync: false
