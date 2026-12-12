@@ -11,7 +11,7 @@ ok(selectedDriveLink(file,'video',file.id)==='https://drive.google.com/file/d/vi
 ok(selectedDriveLink({id:'folder_test',mimeType:'application/vnd.google-apps.folder'},'folder','folder_test').endsWith('/folders/folder_test'),'Folder selection accepted');
 for(const [f,k,i] of [[{...file,trashed:true},'file',file.id],[file,'folder',file.id],[{...file,mimeType:'text/plain'},'video',file.id],[{...file,mimeType:'application/vnd.google-apps.shortcut'},'any',file.id],[file,'file','other'],[{...file,resourceKey:'a\n'},'file',file.id]]){assert.throws(()=>selectedDriveLink(f,k,i));ok(true,'Invalid or mismatched selected metadata rejected')}
 const dir=mkdtempSync(join(tmpdir(),'studio-commerce-')),base='http://127.0.0.1:4198',pwd=randomBytes(20).toString('hex'),day=new Date(Date.now()+9*3600000).toISOString().slice(0,10),month=day.slice(0,7);
-const env={...process.env,STUDIO_DB_MODE:process.env.STUDIO_TEST_USE_POSTGRES==='1'?'postgres':'sqlite',NODE_ENV:'test',HOST:'127.0.0.1',PORT:'4198',APP_ORIGIN:base,DB_PATH:join(dir,'test.sqlite'),ADMIN_EMAIL:'admin@example.test',ADMIN_PASSWORD:pwd,GOOGLE_PICKER_CLIENT_ID:'fixture.apps.googleusercontent.com',GOOGLE_PICKER_API_KEY:'fixture-not-a-real-key-123456789',GOOGLE_PICKER_APP_ID:'123456789'};
+const env={...process.env,STUDIO_DB_MODE:process.env.STUDIO_TEST_USE_POSTGRES==='1'?'postgres':'sqlite',NODE_ENV:'test',HOST:'127.0.0.1',PORT:'4198',APP_ORIGIN:base,DB_PATH:join(dir,'test.sqlite'),ADMIN_EMAIL:'admin@example.test',ADMIN_PASSWORD:pwd,STUDIO_YOUTUBE_CLIENT_ID:'fixture.apps.googleusercontent.com',GOOGLE_PICKER_CLIENT_ID:'fixture.apps.googleusercontent.com',GOOGLE_PICKER_API_KEY:'fixture-not-a-real-key-123456789',GOOGLE_PICKER_APP_ID:'123456789'};
 let proc;async function start(){proc=spawn(process.execPath,['server.mjs'],{env,stdio:'ignore'});for(let i=0;i<150;i++){try{if((await fetch(base+'/health')).ok)return}catch{}if(proc.exitCode!==null)throw Error('Test server failed');await new Promise(r=>setTimeout(r,50))}throw Error('Test server did not start')}
 async function stop(){if(proc&&proc.exitCode===null){const done=new Promise(r=>proc.once('exit',r));proc.kill();await done}}
 async function call(action,body,cookie){const r=await fetch(base+'/api/'+action,{method:body===undefined?'GET':'POST',headers:{Origin:base,'Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]}}
@@ -19,6 +19,10 @@ async function state(cookie){return (await call('state',undefined,cookie)).body}
 try{await start();const a=(await call('login',{email:'admin@example.test',password:pwd})).cookie;assert.ok(a);
  ok((await call('drive-config')).status===401,'Drive configuration requires authentication');
  ok((await call('drive-config',undefined,a)).body.enabled===true,'Admin can read public Picker configuration');
+ const connections=await call('reference/connections',undefined,a);
+ ok(connections.body.drive===true&&connections.body.youtubeClientId===''&&Object.keys(connections.body).length===2,'No YouTube integration via the Drive client, no Picker key in reference config');
+ ok((await call('reference/connections')).status===401&&(await fetch(base+'/youtube-captions')).status===401,'Anonymous imports denied');
+ ok((await fetch(base+'/youtube-captions',{headers:{Cookie:a}})).status===404,'YouTube popup disabled without a distinct client');
  const picker=await fetch(base+'/drive-picker',{headers:{Cookie:a}});ok(picker.status===200&&picker.headers.get('content-security-policy').includes('https://accounts.google.com/gsi/client'),'Google CSP scoped to admin Picker page');
  const main=await fetch(base+'/',{headers:{Cookie:a}});ok(!main.headers.get('content-security-policy').includes('accounts.google.com'),'Main page CSP remains strict');
  ok(picker.headers.get('referrer-policy')==='strict-origin','Admin Picker sends origin only, not path or query');
@@ -31,6 +35,9 @@ try{await start();const a=(await call('login',{email:'admin@example.test',passwo
  const invite=async id=>{const inv=await call('invite',{clientId:id},a);return (await call('accept',{email:id+'@example.test',password:pwd,token:inv.body.url.split('=')[1]})).cookie};const ca=await invite('a'),cb=await invite('b');assert.ok(ca&&cb);
  ok((await call('drive-config',undefined,ca)).status===403,'Customer denied Picker credentials');
  ok((await fetch(base+'/drive-picker.js',{headers:{Cookie:ca}})).status===403,'Customer denied admin Picker code');
+ ok((await call('reference/connections',undefined,ca)).status===403,'Customer cannot obtain reference connection configuration');
+ for(const asset of ['youtube-captions','youtube-captions.js','import-tools.mjs'])assert.equal((await fetch(base+'/'+asset,{headers:{Cookie:ca}})).status,403);
+ ok(true,'Customer denied all new import assets');
  const customerPicker=await fetch(base+'/drive-picker',{headers:{Cookie:ca}});ok(customerPicker.status===403&&customerPicker.headers.get('referrer-policy')==='no-referrer','Customer denied Picker document and referrer exception');
  const contract={id:'contract-a',clientId:'a',month,quota:2,amount:100000,due:day,shared:true,note:'PRIVATE CONTRACT NOTE'};
  ok((await call('contracts',contract,a)).status===200,'Monthly contract created');

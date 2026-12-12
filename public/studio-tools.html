@@ -80,6 +80,12 @@
 #publicTitle{font-weight:450;min-height:68px}
 #textStatus{white-space:pre-line}
 @media(max-width:620px){#reference .sources{grid-template-columns:repeat(2,minmax(0,1fr))}#linkRow .row label{flex-basis:100%}}
+#reference .connections{gap:8px;margin:10px 0}
+#reference .connections button{font-size:14px}
+#reference .connections:has(> button:not([hidden])){display:flex;flex-wrap:wrap}
+#reference .connections:not(:has(> button:not([hidden]))){display:none}
+#youtubeHelp{margin-top:12px}
+#youtubeHelp a{font-weight:600;text-underline-offset:3px}
 #watchRow{margin:6px 0 14px}
 #watchRow span{font-size:13px;color:#626975;margin:6px;display:inline-block}
 #watchBox iframe{display:block;border:0;width:min(100%,315px,36vh);aspect-ratio:9/16;margin:12px auto 0;border-radius:14px;background:#f3f4f6}
@@ -101,6 +107,7 @@
     <div class="row"><label>인스타그램 · 유튜브 쇼츠 · 틱톡<input id="reelUrl" inputmode="url" type="url" placeholder="공유 링크를 붙여넣으세요" maxlength="2048"></label>
     <button id="loadReel">원본 불러오기</button></div>
     <div class="linkInfo"><span id="platformLabel" hidden></span><a id="openOriginal" rel="noopener noreferrer" target="_blank" hidden>원본 보기 ↗</a></div>
+    <p id="youtubeHelp" hidden><a id="youtubePage" target="_blank" rel="noopener noreferrer">YouTube에서 스크립트 확인 ↗</a><br>‘스크립트 표시’가 있으면 대사를 복사해 아래에 붙여넣으세요.</p>
     <div id="watchRow" hidden>
      <button type="button" id="watchTikTok" aria-controls="watchBox" aria-expanded="false">틱톡 영상 보기</button>
      <span>버튼을 누르면 틱톡에 연결됩니다.</span>
@@ -132,8 +139,9 @@
      <label class="upload">자막·대본 파일 불러오기<input type="file" id="textFile" accept=".srt,.vtt,.txt"></label>
      <p class="muted">SRT · VTT · TXT 파일은 이 기기에서 읽습니다.</p>
      <p role="status" id="textStatus"></p>
-    <label>음성 대사<textarea id="spoken" maxlength="9000" rows="5" placeholder="들리는 대사를 순서대로 적어 주세요."></textarea></label>
+    <label>음성 대사<textarea id="spoken" maxlength="9000" rows="5" placeholder="대사를 적거나 시간 표시가 있는 자막을 붙여넣으세요."></textarea></label>
     <button type="button" id="cleanTimes" hidden>대사 시간 표시 정리</button>
+    <button type="button" id="undoText" hidden>대사 되돌리기</button>
     <label>화면 자막<textarea id="subtitle" maxlength="5000" placeholder="첫 화면의 제목과 주요 자막"></textarea></label>
     <label>동작·장면 전환<textarea id="action" maxlength="3500" placeholder="예) 항목이 뜰 때마다 손으로 O 또는 X 표시"></textarea></label>
    </details>

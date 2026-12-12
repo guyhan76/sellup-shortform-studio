@@ -53,7 +53,18 @@ export function transcriptText(raw,format){
  return result;
 }
 
-// Opt-in cleanup for timestamped transcripts pasted from the original page.
+// Only change a pasted block automatically when its beginning identifies a transcript.
+const timestamp=/^\s*(?:\[(?:\d{1,2}:)?\d{1,2}:[0-5]\d\]\s*|(?:\d{1,2}:)?\d{1,2}:[0-5]\d(?:[ \t]+|$))/;
 export function stripTimestamps(raw){
- return raw.split(/\r?\n/).map(s=>s.replace(/^\s*(?:\d{1,2}:)?\d{1,2}:[0-5]\d(?:\s+|$)/,'')).filter(s=>s.trim()).join('\n');
+ return raw.split(/\r?\n/).map(s=>s.replace(timestamp,'')).filter(s=>s.trim()).join('\n');
+}
+export function pastedTranscript(raw){
+ if(!raw||raw.length>1024*1024)throw Error('1MB 이하의 대본을 붙여넣으세요.');
+ const text=raw.trim().replace(/\r\n?/g,'\n');
+ if(/^WEBVTT(?:\s|$)/.test(text))return transcriptText(text,'vtt');
+ if(/^(?:\d+\s*\n)?(?:\d{1,3}:)?\d{1,2}:\d\d[.,]\d{3}\s+-->/.test(text))return transcriptText(text,'srt');
+ if(!/^\[?(?:00?:)?0{1,2}:00(?:\]|\s)/.test(text))return '';
+ const lines=text.split('\n');
+ if(lines.filter(l=>timestamp.test(l)).length<2)return '';
+ return transcriptText(stripTimestamps(text),'txt');
 }

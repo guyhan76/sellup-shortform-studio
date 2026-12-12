@@ -137,9 +137,19 @@ const driveConfig=()=>{
  const enabled=/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)&&/^[A-Za-z0-9_-]{20,100}$/.test(apiKey)&&/^\d{5,20}$/.test(appId);
  return enabled?{enabled,clientId,apiKey,appId}:{enabled:false};
 };
+function referenceConnections(){
+ const id=process.env.STUDIO_YOUTUBE_CLIENT_ID||'';
+ // The optional YouTube client is never inferred from Drive credentials.
+ const youtubeClientId=/^[A-Za-z0-9_-]{1,150}\.apps\.googleusercontent\.com$/.test(id)&&id!==process.env.GOOGLE_PICKER_CLIENT_ID?id:'';
+ return {drive:driveConfig().enabled,youtubeClientId};
+}
 let mediaBusy=false;
 const studioAssets=new Map([['/link-tools.mjs',['public/link-tools.mjs','text/javascript; charset=utf-8']],['/reference.js',['public/reference.js','text/javascript; charset=utf-8']],['/studio-tools',['public/studio-tools.html','text/html; charset=utf-8']],['/studio-tools.js',['public/studio-tools.js','text/javascript; charset=utf-8']]]);
-const pickerAssets=new Map([['/drive-picker', ['public/drive-picker.html','text/html; charset=utf-8']],['/drive-picker.js',['public/drive-picker.js','text/javascript; charset=utf-8']],['/drive-selection.mjs',['public/drive-selection.mjs','text/javascript; charset=utf-8']],['/drive-links.mjs',['drive-links.mjs','text/javascript; charset=utf-8']]]);
+const pickerAssets=new Map([
+ ['/import-tools.mjs',['public/import-tools.mjs','text/javascript; charset=utf-8']],
+ ['/youtube-captions',['public/youtube-captions.html','text/html; charset=utf-8']],
+ ['/youtube-captions.js',['public/youtube-captions.js','text/javascript; charset=utf-8']],
+ ['/drive-picker', ['public/drive-picker.html','text/html; charset=utf-8']],['/drive-picker.js',['public/drive-picker.js','text/javascript; charset=utf-8']],['/drive-selection.mjs',['public/drive-selection.mjs','text/javascript; charset=utf-8']],['/drive-links.mjs',['drive-links.mjs','text/javascript; charset=utf-8']]]);
 const scriptHash=createHash('sha256').update(html.toString().split('<script>')[1].split('</script>')[0]).digest('base64');
 const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
@@ -166,11 +176,17 @@ const server=http.createServer(async(req,res)=>{
   }
   if(req.method==='GET'&&path==='/api/planning-config'){await db.transaction(async()=>requireAdmin(await requireUser(req)));json(res,200,{ai:aiEnabled()});return}
   if(req.method==='GET'&&path==='/api/performance-report'){const q=new URL(req.url,'http://localhost').searchParams;const result=await db.transaction(async()=>report(db,await requireUser(req),q.get('month'),q.get('clientId')));json(res,200,result);return}
-  if(req.method==='GET'&&(path==='/api/drive-config'||pickerAssets.has(path))){
+  if(req.method==='GET'&&(path==='/api/drive-config'||path==='/api/reference/connections'||pickerAssets.has(path))){
    await db.transaction(async()=>requireAdmin(await requireUser(req)));
    if(path==='/api/drive-config'){json(res,200,driveConfig());return;}
+   if(path==='/api/reference/connections'){json(res,200,referenceConnections());return;}
+   if(path==='/youtube-captions'){
+    if(!referenceConnections().youtubeClientId)fail(404,'유튜브 자막 연결이 설정되지 않았습니다.');
+    res.setHeader('Referrer-Policy','strict-origin');
+    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'unsafe-inline' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/ https://youtube.googleapis.com/youtube/v3/captions https://youtube.googleapis.com/youtube/v3/captions/; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+   }
    // Google Picker requires a website-restricted key to receive the HTTPS origin.
-   // Send only the origin on the authenticated Picker document; keep no-referrer everywhere else.
+   // Send only the origin on the two authenticated Google popups.
    if(path==='/drive-picker')res.setHeader('Referrer-Policy','strict-origin');
    if(path==='/drive-picker')res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' https://apis.google.com https://accounts.google.com/gsi/client https://www.gstatic.com; style-src 'unsafe-inline' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/ https://docs.google.com https://drive.google.com; connect-src 'self' https://accounts.google.com/gsi/ https://www.googleapis.com https://apis.google.com https://docs.google.com https://drive.google.com; img-src 'self' data: https://*.googleusercontent.com https://www.gstatic.com https://ssl.gstatic.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
    const [file,type]=pickerAssets.get(path);res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});res.end(readFileSync(resolve(ROOT,file)));return;

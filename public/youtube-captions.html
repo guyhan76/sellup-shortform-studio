@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YouTube 자막 가져오기 · Sellup Labs</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;display:grid;place-items:center;min-height:100dvh;background:#f6f7f9;font-family:system-ui,sans-serif;color:#191c21;padding:16px;word-break:keep-all;overflow-wrap:anywhere}
+main{padding:clamp(18px,5vw,30px);width:min(100%,480px);border:1px solid #e4e6eb;background:white;border-radius:20px}
+img{display:block;width:150px;max-width:90%;height:auto}
+h1{font-size:23px;margin:26px 0 12px;letter-spacing:-.04em}
+p{font-size:14px;color:#535961;line-height:1.7}
+#status{padding:12px 14px;border-left:3px solid #ef751b;background:#f6f7f9}
+button,select{border:1px solid #dfe2e6;border-radius:11px;font:inherit;background:white;padding:12px;min-height:46px}
+select{width:100%;margin-top:8px}
+div{display:flex;gap:10px;margin-top:22px}
+button{font-weight:650;font-size:15px;cursor:pointer}
+#connect{background:#191c21;color:white;flex:1}
+button:disabled{opacity:.55;cursor:wait}
+</style></head>
+<body><main>
+<img src="/brand/sellup-logo.png?v=1" alt="Sellup Labs">
+<h1>YouTube 자막 가져오기</h1>
+<p>자막 편집 권한이 있는 채널로 연결하세요. Google은 영상·자막 관리 권한을 요청합니다. 관리센터는 자막 목록과 선택한 자막만 읽습니다.</p>
+<p id="status" role="status">연결 준비 중…</p>
+<label id="choices" hidden>자막 선택<select id="tracks"></select></label>
+<div><button id="cancel">취소</button><button id="connect" disabled>Google 계정 연결</button></div>
+</main><script type="module" src="/youtube-captions.js"></script></body></html>

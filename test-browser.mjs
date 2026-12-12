@@ -12,7 +12,7 @@ const base='http://127.0.0.1:4211', password=randomUUID();
 const proc=spawn(process.execPath,['server.mjs'],{stdio:['ignore','ignore','inherit'],env:{
  ...process.env,NODE_ENV:'test',PORT:'4211',HOST:'127.0.0.1',APP_ORIGIN:base,STUDIO_DB_MODE:'sqlite',DB_PATH:join(dir,'db.sqlite'),
  ADMIN_EMAIL:'admin@example.test',ADMIN_PASSWORD:password,STUDIO_AI_ENABLED:'0',
- GOOGLE_PICKER_CLIENT_ID:'fixture.apps.googleusercontent.com',GOOGLE_PICKER_API_KEY:'only-for-disposable-test',GOOGLE_PICKER_APP_ID:'12345678'
+ STUDIO_YOUTUBE_CLIENT_ID:'youtube-fixture.apps.googleusercontent.com',GOOGLE_PICKER_CLIENT_ID:'fixture.apps.googleusercontent.com',GOOGLE_PICKER_API_KEY:'only-for-disposable-test',GOOGLE_PICKER_APP_ID:'12345678'
 }});
 const mockPicker=`
 window.gapi={load:(_,o)=>o.callback()};
@@ -27,7 +27,7 @@ window.google={picker:{
   build(){return {dispose(){},setVisible:()=>setTimeout(()=>this.cb({action:'picked',docs:[{id:this.upload?'clip':'folder'}]}),5)}}
  }
 }};`;
-const mockAuth=`window.testAuth={oauth2:{initTokenClient:o=>({requestAccessToken:()=>o.callback({access_token:'fixture'})}),hasGrantedAllScopes:()=>true}};`;
+const mockAuth=`window.google=window.google||{};window.testAuth={oauth2:{initTokenClient:o=>({requestAccessToken:()=>{window.testScope=[o.scope,o.include_granted_scopes];o.callback({access_token:'fixture'})}}),hasGrantedAllScopes:()=>true}};`;
 let browser,n=0;
 const ok=(value,label)=>{assert.ok(value,label);console.log('PASS Chrome',++n,label)};
 try{
@@ -39,16 +39,38 @@ try{
  for(const width of [1280,375]){
   const context=await browser.newContext({viewport:{width,height:812}});
   const errors=[];
+  const incoming='WEBVTT\n\n00:00.000 --> 00:02.000\n가상 음성';
+  let driveBody=Buffer.from(incoming),driveFormat='text/vtt',youtubeCalls=0,driveReads=0,noPermission=false;
   context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
   await context.route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url());
    if(url.origin===base)return route.continue();
    if(url.hostname==='apis.google.com')return route.fulfill({contentType:'application/javascript',body:mockPicker+'google.accounts=window.testAuth;'});
    if(url.hostname==='accounts.google.com')return route.fulfill({contentType:'application/javascript',body:mockAuth+'if(window.google)google.accounts=window.testAuth;'});
+   if(url.hostname==='youtube.googleapis.com'){
+    const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'authorization','Access-Control-Allow-Methods':'GET, OPTIONS'};
+    if(req.method()==='OPTIONS')return route.fulfill({headers,status:204});
+    assert.equal(req.method(),'GET');assert.equal(req.headers().authorization,'Bearer fixture');
+    youtubeCalls++;
+    if(noPermission)return route.fulfill({headers,status:403,json:{error:'denied'}});
+    if(url.pathname==='/youtube/v3/captions'){
+     assert.equal(url.searchParams.get('videoId'),'Ab1_2-34567');
+     const snippet={language:'ko',videoId:'Ab1_2-34567',status:'serving'};
+     return route.fulfill({headers,json:{items:[{id:'speech',snippet:{...snippet,trackKind:'ASR'}},{id:'official',snippet}]}});
+    }
+    assert.equal(url.pathname,'/youtube/v3/captions/official');assert.equal(url.searchParams.get('tfmt'),'vtt');
+    return route.fulfill({headers,contentType:'application/octet-stream',body:incoming});
+   }
    if(url.hostname==='www.googleapis.com'){
     const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'authorization','Access-Control-Allow-Methods':'GET, OPTIONS'};
     if(req.method()==='OPTIONS')return route.fulfill({headers,status:204});
     const id=url.pathname.split('/').pop();
+    if(url.searchParams.get('fields')?.includes('canDownload')){
+     return route.fulfill({headers,json:{id,name:'private-fixture.vtt',mimeType:driveFormat,trashed:false,size:String(driveBody.length),capabilities:{canDownload:true}}});
+    }
+    if(url.searchParams.get('alt')==='media'){
+     driveReads++;return route.fulfill({headers,body:driveBody,contentType:driveFormat});
+    }
     return route.fulfill({headers,json:{id,mimeType:id==='clip'?'video/mp4':'application/vnd.google-apps.folder'}});
    }
    return route.abort();
@@ -256,6 +278,52 @@ try{
   await el('adaptOK').check();await el('adaptScript').click();await el('refHead').waitFor();
   ok(sourcePayload.channel==='youtube'&&sourcePayload.reference.kind==='metadata'&&!sourcePayload.reference.spoken&&!JSON.stringify(sourcePayload).includes('Ab1_2-34567')&&(await el('refLabel').innerText()).includes('영상 미확인'),width+' px metadata-only plan cannot claim video review');
   await ref.reload();
+  const openImport=async id=>{
+   const pending=ref.waitForEvent('popup');
+   await el(id).click();
+   const popup=await pending;
+   await popup.setViewportSize({width:Math.min(width,600),height:730});
+   return popup;
+  };
+  await el('reelUrl').fill(youtube+'?si=dropme');
+  await el('importYouTube').waitFor();
+  ok(youtubeCalls===0&&await el('youtubePage').getAttribute('href')==='https://www.youtube.com/watch?v=Ab1_2-34567'&&await fits(ref),width+' px optional YouTube path cleans watch URL and never auto-connects');
+  const captions=await openImport('importYouTube');
+  await captions.locator('#connect:enabled').waitFor();
+  ok(youtubeCalls===0&&await fits(captions)&&await el('reelUrl').isDisabled(),width+' px user gesture required to query, link locked during popup');
+  await captions.locator('#connect').click();await captions.locator('#tracks').waitFor();
+  const scope=await captions.evaluate(()=>window.testScope);
+  ok(scope[0]==='https://www.googleapis.com/auth/youtube.force-ssl'&&scope[1]===false&&youtubeCalls===1&&await captions.locator('#tracks').inputValue()==='official'&&await fits(captions),width+' px isolated OAuth and explicit track choice');
+  await captions.locator('#connect').click();await el('mediaStatus').filter({hasText:/YouTube 대사/}).waitFor();
+  ok(youtubeCalls===2&&await el('spoken').inputValue()==='가상 음성'&&await el('refNext').isEnabled()&&!await el('extractOK').isChecked(),width+' px tracks converted to actual dialogue without AI');
+  await el('refNext').click();
+  ok((await el('refChannel').locator('option').first().innerText()).includes('유튜브')&&!await el('adaptOK').isChecked(),width+' px channel inferred even without public metadata lookup');
+  await el('editSource').click();
+  noPermission=true;
+  const denied=await openImport('importYouTube');
+  await denied.locator('#connect').click();await denied.locator('#status').filter({hasText:/편집 권한/}).waitFor();
+  await denied.locator('#cancel').click();
+  await el('mediaStatus').filter({hasText:/취소/}).waitFor();
+  ok(youtubeCalls===3&&await el('spoken').inputValue()==='가상 음성',width+' px permission denial preserves original with no retry');
+  await ref.reload();
+  await el('reelUrl').fill(tiktok);
+  await el('importDrive').waitFor();
+  ok(!await el('importYouTube').isVisible()&&!await el('youtubeHelp').isVisible(),width+' px YouTube tools hidden on TikTok links');
+  const cancelled=await openImport('importDrive');
+  await cancelled.locator('#choose:enabled').waitFor();
+  const nonce=new URLSearchParams(new URL(cancelled.url()).hash.slice(1)).get('nonce');
+  await ref.evaluate(nonce=>window.postMessage({type:'studio-drive-reference',nonce,format:'txt',blob:new Blob(['wrong source'])},location.origin),nonce);
+  await cancelled.evaluate(()=>window.opener.postMessage({type:'studio-drive-reference',nonce:'incorrect',format:'txt',blob:new Blob(['wrong nonce'])},location.origin));
+  await el('cancelImport').click();await el('mediaStatus').filter({hasText:/취소/}).waitFor();
+  ok(driveReads===0&&!await el('spoken').inputValue()&&await el('reelUrl').isEnabled(),width+' px wrong window and nonce ignored, import cancellable');
+  const drive=await openImport('importDrive');
+  await drive.locator('#choose:enabled').waitFor();
+  ok(await fits(drive)&&(await drive.locator('#picker-title').innerText()).includes('레퍼런스'),width+' px Drive import popup fits');
+  await drive.locator('#choose').click();await el('mediaStatus').filter({hasText:/Drive 대사/}).waitFor();
+  ok(driveReads===1&&await el('spoken').inputValue()==='가상 음성'&&await fits(ref),width+' px permission-checked Drive subtitle enters planning screen');
+  await el('refNext').click();await el('refTopic').fill('가상 대사');await el('adaptOK').check();await el('adaptScript').click();await el('refHead').waitFor();
+  ok(sourcePayload.channel==='tiktok'&&sourcePayload.reference.spoken==='가상 음성'&&!/private-fixture|7123456789012345678|Bearer/.test(JSON.stringify(sourcePayload)),width+' px imported text omits link, file name and account credentials');
+  await ref.reload();
   await ref.route('**/api/reference/link',route=>route.fulfill({json:{kind:'metadata',platform:'tiktok',title:'틱톡 문구',url:tiktok}}),{times:1});
   await el('reelUrl').fill('https://vt.tiktok.com/Z1234567/');
   await el('loadReel').click();await el('publicTitle').waitFor();
@@ -304,6 +372,16 @@ try{
   ref.once('dialog',dialog=>dialog.accept());
   await el('cleanTimes').click();
   ok(await el('spoken').inputValue()==='처음\n다음'&&!await el('cleanTimes').isVisible(),width+' px optional cleanup after a paste');
+  await el('spoken').fill('');
+  const paste=text=>el('spoken').evaluate((box,text)=>{
+   const clipboardData=new DataTransfer();clipboardData.setData('text/plain',text);
+   box.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData}));
+  },text);
+  const raw='0:00 첫마디\n0:03\n두 번째';
+  await paste(raw);
+  ok(await el('spoken').inputValue()==='첫마디\n두 번째'&&await el('undoText').isVisible(),width+' px paste removes confirmed time codes locally');
+  await el('undoText').click();
+  ok(await el('spoken').inputValue()===raw&&!await el('undoText').isVisible(),width+' px pasted transcript can revert to the original');
   await ref.reload();
   await ref.locator('[data-source=file]').click();
   await el('reelFile').waitFor();
@@ -336,6 +414,19 @@ try{
   await el('extractOK').check();await el('extractReel').click();
   await el('spoken').waitFor({timeout:20000});
   ok(reads===1&&extracted.audio.startsWith('UklG')&&extracted.frames.length>=2&&extracted.frames[0].jpg.startsWith('/9j')&&await el('spoken').inputValue()==='테스트 음성'&&!await el('extractOK').isChecked(),width+' px real WAV and JPEG extraction, mock transcript');
+  await ref.reload();
+  driveFormat='video/webm';driveBody=movie;
+  const driveMovie=await openImport('importDrive');
+  await driveMovie.locator('#choose').click();
+  await el('mediaStatus').filter({hasText:/Drive 영상/}).waitFor({timeout:16000});
+  ok(driveReads===2&&await el('preview').isVisible()&&!await el('extractOK').isChecked()&&reads===1,width+' px Drive video decodes locally with no automatic AI request');
+  await ref.locator('#reelText summary').click();
+  await subtitleFile('copy.vtt',incoming);await el('textStatus').filter({hasText:/입력했습니다/}).waitFor();
+  ok(!await el('voice').isChecked()&&!await el('extractOK').isChecked()&&await el('visual').isChecked()&&await el('spoken').inputValue()==='가상 음성',width+' px importing captions disables duplicate voice transcription');
+  driveBody=Buffer.from('invalid video');
+  const invalid=await openImport('importDrive');
+  await invalid.locator('#choose').click();await el('mediaStatus').filter({hasText:/영상을 읽을 수 없습니다/}).waitFor({timeout:15000});
+  ok(await el('preview').isVisible()&&await el('spoken').inputValue()==='가상 음성'&&await fits(ref),width+' px invalid replacement retains last video and script');
   await ref.reload();
   const images=await ref.evaluate(()=>['여행 전 확인','컵을 접어요','게시물 본문'].map((title,i)=>{
    const c=document.createElement('canvas');c.width=480;c.height=600;
