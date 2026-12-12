@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomBytes } from 'node:crypto';
+const base='http://127.0.0.1:4191',dir=mkdtempSync(join(tmpdir(),'sellup-test-')),pwd=randomBytes(16).toString('hex'),customerPwd=randomBytes(16).toString('hex');
+const proc=spawn(process.execPath,['server.mjs'],{cwd:dirname(fileURLToPath(import.meta.url)),env:{...process.env,HOST:'127.0.0.1',PORT:'4191',APP_ORIGIN:base,NODE_ENV:'test',DB_PATH:join(dir,'test.sqlite'),ADMIN_EMAIL:'admin@example.test',ADMIN_PASSWORD:pwd},stdio:['ignore','pipe','pipe']});
+let checks=0;function ok(condition,msg){assert.ok(condition,msg);console.log('PASS',++checks,msg)}
+async function call(path,method='GET',body,cookie='',origin=base){const r=await fetch(base+'/api/'+path,{method,headers:{'Content-Type':'application/json',Origin:origin,...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]}}
+async function wait(){for(let i=0;i<60;i++){try{if((await fetch(base+'/health')).ok)return}catch{}await new Promise(r=>setTimeout(r,100))}throw Error('Server not started')}
+try{await wait();
+ ok((await call('state')).status===401,'Unauthenticated data access blocked');
+ const auth=await call('login','POST',{email:'admin@example.test',password:pwd});ok(auth.status===200&&auth.cookie,'Admin login works');const admin=auth.cookie;
+ ok((await call('clients','POST',{id:'a',name:'A',email:'a@example.test',quota:10,active:true},admin,'https://wrong.example')).status===403,'Cross-origin mutation blocked');
+ for(const k of ['a','b'])ok((await call('clients','POST',{id:k,name:'Customer '+k,email:k+'@example.test',quota:10,active:true},admin)).status===200,'Customer '+k+' created');
+ const item=(id,clientId,shared=true)=>({id,clientId,title:id,type:'노출형',stage:'고객 검수',shared,hook:'Hook',script:'Public script',note:'INTERNAL_ONLY',raw:'https://drive.google.com/file/d/internal/view',reviewUrl:'https://drive.google.com/file/d/review/view',final:'https://drive.google.com/file/d/final/view'});
+ for(const x of [item('a-public','a'),item('a-private','a',false),item('b-public','b')])ok((await call('contents','POST',x,admin)).status===200,'Content '+x.id+' saved');
+ ok((await call('contents','POST',{...item('invalid','a'),reviewUrl:'javascript:alert(1)'},admin)).status===400,'Unsafe Drive URL blocked');
+ ok((await call('contents','POST',{...item('a-public','b')},admin)).status===409,'Cross-client reassignment blocked');
+ for(const x of [{id:'ea',clientId:'a',title:'A event',type:'회의',date:'2027-01-01',shared:true},{id:'eb',clientId:'b',title:'B event',type:'회의',date:'2027-01-01',shared:true},{id:'ep',clientId:'a',title:'Private event',type:'회의',date:'2027-01-01',shared:false}])ok((await call('events','POST',x,admin)).status===200,'Event '+x.id+' saved');
+ const inv=await call('invite','POST',{clientId:'a'},admin);ok(inv.status===200,'Invitation created');const token=inv.body.url.split('=')[1];
+ ok((await call('accept','POST',{email:'b@example.test',password:customerPwd,token})).status===403,'Invite cannot be used with another email');
+ const ca=await call('accept','POST',{email:'a@example.test',password:customerPwd,token});ok(ca.status===200&&ca.cookie,'Customer activates account');const customer=ca.cookie;
+ ok((await call('accept','POST',{email:'a@example.test',password:customerPwd,token})).status===403,'One-time invite cannot be reused');
+ const state=await call('state','GET',undefined,customer);ok(state.status===200&&state.body.clients.length===1&&state.body.clients[0].id==='a','Client isolation on server');
+ ok(state.body.contents.length===1&&state.body.contents[0].id==='a-public','Other clients and unshared items excluded');
+ ok(!('note' in state.body.contents[0])&&!('raw' in state.body.contents[0])&&!('final' in state.body.contents[0]),'Internal notes, raw file and unreleased final excluded');
+ ok(state.body.events.length===1&&state.body.events[0].id==='ea','Schedule isolation');
+ ok((await call('contents','POST',item('bad','a'),customer)).status===403,'Customer cannot change admin records');
+ ok((await call('review','POST',{id:'b-public',decision:'approve'},customer)).status===404,'Cross-client review blocked');
+ ok((await call('review','POST',{id:'a-private',decision:'approve'},customer)).status===404,'Unshared content review blocked');
+ ok((await call('review','POST',{id:'a-public',reviewVersion:state.body.contents[0].reviewVersion,decision:'changes',feedback:''},customer)).status===400,'Empty change feedback blocked');
+ ok((await call('review','POST',{id:'a-public',reviewVersion:state.body.contents[0].reviewVersion,decision:'changes',feedback:'Revise hook'},customer)).status===200,'Customer requests revision');
+ let st=await call('state','GET',undefined,admin);ok(st.body.contents.find(c=>c.id==='a-public').stage==='수정 요청','Review reaches administrator');
+ ok((await call('contents','POST',item('a-public','a'),admin)).status===200,'Administrator requests review again');
+ const currentReview=(await call('state','GET',undefined,customer)).body.contents[0];
+ ok((await call('review','POST',{id:'a-public',reviewVersion:currentReview.reviewVersion,decision:'approve'},customer)).status===200,'Customer approval works');
+ st=await call('state','GET',undefined,admin);ok(st.body.contents.find(c=>c.id==='a-public').stage==='승인 완료','Approval is separate from delivery');
+ ok((await call('review','POST',{id:'a-public',decision:'approve'},customer)).status===409,'Duplicate approval blocked');
+ ok((await call('contents','POST',{...item('a-public','a'),stage:'납품 완료'},admin)).status===200,'Delivery recorded');
+ st=await call('state','GET',undefined,customer);ok(st.body.contents[0].final.includes('final'),'Final link available after delivery');
+ ok((await call('access','POST',{clientId:'a',active:false},admin)).status===200,'Admin revokes customer access');
+ ok((await call('state','GET',undefined,customer)).status===401,'Customer session revoked immediately');
+ ok((await call('login','POST',{email:'a@example.test',password:customerPwd})).status===401,'Blocked customer cannot sign in');
+ ok((await call('access','POST',{clientId:'a',active:true},admin)).status===200,'Admin can restore access');
+ ok((await call('login','POST',{email:'a@example.test',password:customerPwd})).status===200,'Restored customer can sign in');
+ ok((await call('logout','POST',{},admin)).status===200,'Logout works');
+ ok((await call('state','GET',undefined,admin)).status===401,'Logged-out session invalid');
+ console.log(`\n${checks} checks passed.`);
+}finally{proc.kill();await new Promise(r=>proc.on('exit',r));rmSync(dir,{recursive:true,force:true})}

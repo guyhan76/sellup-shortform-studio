@@ -1,0 +1,16 @@
+{
+  "name": "sellup-shortform-studio",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node test.mjs && node test-persistence.mjs && node test-review.mjs",
+    "check": "node --check server.mjs && node --check test.mjs && node --check db-maintenance.mjs && node --check test-persistence.mjs && node --check drive-links.mjs && node --check test-review.mjs",
+    "backup": "node db-maintenance.mjs backup",
+    "restore": "node db-maintenance.mjs restore"
+  }
+}
