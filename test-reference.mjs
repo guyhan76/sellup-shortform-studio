@@ -1,4 +1,4 @@
-import {parseReferenceLink,transcriptText,stripTimestamps} from './public/link-tools.mjs';
+import {parseReferenceLink,transcriptText,stripTimestamps,pastedTranscript} from './public/link-tools.mjs';
 import assert from 'node:assert/strict';
 import {fetchReel,permalink} from './reel-source.mjs';
 import {adapt,extract,extractCards,referenceBrief} from './reference.mjs';
@@ -235,4 +235,10 @@ ok(true,'TikTok embed-only response verifies link without fake post copy');
 await assert.rejects(fetchReel(tik,async()=>embed('7000000000000000000')),e=>e.status===422);
 ok(true,'TikTok embed id mismatch rejected');
 ok(stripTimestamps('0:00\n첫 줄\n00:03 다음 줄\n약속은 09:30\n1:02:03 끝')==='첫 줄\n다음 줄\n약속은 09:30\n끝','Optional pasted transcript cleanup preserves times in dialogue');
+ok(pastedTranscript('0:00\n안녕하세요\n0:02 약속은 15:30')==='안녕하세요\n약속은 15:30','YouTube-style pasted transcript keeps spoken times');
+ok(pastedTranscript('[00:00] 첫 장면\n[00:02]동작')==='첫 장면\n동작','Bracketed caption cues');
+ok(pastedTranscript('1\n00:00:00,000 --> 00:00:03,000\n이건 어때요?')==='이건 어때요?'&&pastedTranscript('WEBVTT\n\n00:00.000 --> 00:03.000\n문장')==='문장','Pasted SRT and VTT');
+ok(!pastedTranscript('09:30 미팅\n10:00 종료')&&!pastedTranscript('0:00 시작')&&!pastedTranscript('요금 10:00'),'Ordinary notes remain untouched');
+assert.throws(()=>pastedTranscript('0:00 첫 줄\n0:03 '+'나'.repeat(9001)));
+ok(true,'No silent transcript truncation');
 console.log(n+' reference checks passed.');

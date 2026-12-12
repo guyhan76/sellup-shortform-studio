@@ -2,8 +2,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import {driveReference,boundedBlob,tracksForVideo} from './public/import-tools.mjs';
 import {selectedDriveLink} from './public/drive-selection.mjs';
-const source=readFileSync(new URL('./public/drive-picker.js',import.meta.url),'utf8').replace(/^import .*;$/m,'');
+const source=readFileSync(new URL('./public/drive-picker.js',import.meta.url),'utf8').replace(/^import .*;$/gm,'');
 let count=0;const ok=(value,label)=>{assert.ok(value,label);console.log('PASS picker UI',++count,label)};
 async function mount(kind='folder',enabled=true,opts={}){
  const ids=['status','choose','state','state-title','choose-label','picker-title','description','close','cancel'];
@@ -13,7 +14,7 @@ async function mount(kind='folder',enabled=true,opts={}){
  const picker={setVisible(){},dispose(){disposed++}};
  const doc={querySelector:s=>nodes.get(s.slice(1)),addEventListener(){},createElement(){return {}},head:{append(s){queueMicrotask(()=>opts.scriptFailure?s.onerror():s.onload())}}};
  const builder={addView(){return this},setOAuthToken(){return this},setDeveloperKey(){return this},setAppId(){return this},setOrigin(){return this},setCallback(f){callbacks.picker=f;return this},build(){return picker}};
- const context={URL,AbortController,AbortSignal,setTimeout,clearTimeout,URLSearchParams,selectedDriveLink,document:doc,location:{origin,hash:'#nonce=fixture-test-1234567890123456&kind='+kind},window:{opener:{postMessage(m,o){posted.push({m,o})}},close(){closed++}},fetch:async url=>{if(url==='/api/drive-config')return {ok:true,json:async()=>({enabled,clientId:'fixture.apps.googleusercontent.com',apiKey:'fixture-public-test-key',appId:'123456789'})};metadataCalls++;if(opts.metadata)return opts.metadata();return {ok:true,json:async()=>({id:'folder_fixture',mimeType:'application/vnd.google-apps.folder'})}},gapi:{load(k,o){o.callback()}},google:{picker:{DocsView:function(){return chain()},ViewId:{DOCS:'docs'},PickerBuilder:function(){return builder},DocsUploadView:function(){uploadViews++;return chain()},Action:{CANCEL:'cancel',PICKED:'picked'}},accounts:{oauth2:{initTokenClient(o){callbacks.oauth=o;scope=o.scope;return {requestAccessToken(){tokenRequests++}}},hasGrantedAllScopes(){return true}}}}};
+ const context={URL,AbortController,AbortSignal,setTimeout,clearTimeout,URLSearchParams,selectedDriveLink,driveReference,boundedBlob,document:doc,location:{origin,hash:'#nonce=fixture-test-1234567890123456&kind='+kind},window:{opener:{postMessage(m,o){posted.push({m,o})}},close(){closed++}},fetch:async (url,optsFetch)=>{if(url==='/api/drive-config')return {ok:true,json:async()=>({enabled,clientId:'fixture.apps.googleusercontent.com',apiKey:'fixture-public-test-key',appId:'123456789'})};if(url.searchParams.has("alt"))return opts.download(url,optsFetch);metadataCalls++;if(opts.metadata)return opts.metadata();return {ok:true,json:async()=>({id:'folder_fixture',mimeType:'application/vnd.google-apps.folder'})}},gapi:{load(k,o){o.callback()}},google:{picker:{DocsView:function(){return chain()},ViewId:{DOCS:'docs'},PickerBuilder:function(){return builder},DocsUploadView:function(){uploadViews++;return chain()},Action:{CANCEL:'cancel',PICKED:'picked'}},accounts:{oauth2:{initTokenClient(o){callbacks.oauth=o;scope=o.scope;return {requestAccessToken(){tokenRequests++}}},hasGrantedAllScopes(){return true}}}}};
  // The actual nonce validation accepts hexadecimal characters and hyphens only.
  context.location.hash='#nonce=01234567-89ab-cdef-0123-456789abcdef&kind='+kind;
  runInNewContext(source,context);await new Promise(r=>setImmediate(r));
@@ -62,4 +63,31 @@ mime='video/mp4';authorize(wrong);await wrong.callbacks.picker(selected);
 ok(wrong.stats().posted.length===1,'Correct type succeeds on retry');
 const fail=await mount('folder',true,{scriptFailure:true});
 ok(!fail.nodes.get('choose').disabled&&fail.nodes.get('state').dataset.state==='error','Network failure offers a reload action');
+const refFile={id:'clip',name:'fixture.vtt',mimeType:'text/vtt',size:'3',trashed:false,capabilities:{canDownload:true}};
+const refPick=await mount('reference',true,{
+ metadata:async()=>({ok:true,json:async()=>refFile}),
+ download:async(url,options)=>{
+  assert.equal(url.origin+url.pathname,'https://www.googleapis.com/drive/v3/files/clip');
+  assert.equal(url.searchParams.get('alt'),'media');
+  assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');
+  return new Response('ABC');
+ }
+});
+authorize(refPick);await refPick.callbacks.picker(selected);
+const imported=refPick.stats().posted[0];
+ok(refPick.stats().uploadViews===0&&refPick.stats().scope===a.stats().scope&&imported.o==='https://example.test','Reference mode has no uploads and keeps drive.file and fixed origin');
+ok(imported.m.type==='studio-drive-reference'&&imported.m.format==='vtt'&&await imported.m.blob.text()==='ABC'&&Object.keys(imported.m).sort().join()==='blob,format,nonce,type','Reference transfers only data and routing fields');
+for(const bad of [{id:'other'},{trashed:true},{capabilities:{}},{capabilities:{canDownload:false}},{size:0},{size:1048577},{mimeType:'text/html'},{mimeType:'video/mp4',size:125829121}]){
+ assert.throws(()=>driveReference({...refFile,...bad},'clip'));
+}
+ok(true,'Reference rejects unverified, inaccessible, mismatched or oversized Drive files');
+ok(driveReference({...refFile,mimeType:'video/quicktime',size:125829120},'clip').format==='video','MOV accepted up to 120 MiB');
+for(const response of [new Response('four'),new Response('abc',{headers:{'content-length':'9'}}),new Response('x'),new Response('txt',{headers:{'content-type':'text/html'}})])await assert.rejects(boundedBlob(response,3,'text/plain',true));
+ok(true,'Provider bodies checked for content type, overrun, declared oversize and premature end');
+const broken=await mount('reference',true,{metadata:async()=>({ok:true,json:async()=>refFile}),download:async()=>new Response('changed')});
+authorize(broken);await broken.callbacks.picker(selected);
+ok(!broken.stats().closed&&!broken.stats().posted.length&&!broken.nodes.get('choose').disabled,'Provider file change allows retry and sends nothing');
+const track=(id,opts={})=>({id,snippet:{videoId:'sample',language:'ko',status:'serving',...opts}});
+const tracks=tracksForVideo([track('en',{language:'en'}),track('auto',{trackKind:'ASR'}),track('ko'),track('other',{videoId:'different'}),track('pending',{status:'syncing'}),track('draft',{isDraft:true}),track('forced',{trackKind:'forced'}),track('../other')],'sample');
+ok(tracks.map(t=>t.id).join()==='ko,auto,en','Only serving tracks for this video, manual Korean preferred, automatic labeled');
 console.log(count+' picker UI checks passed (mock browser/provider).');
