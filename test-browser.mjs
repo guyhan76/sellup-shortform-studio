@@ -309,6 +309,9 @@ try{
   await el('cardOK').check();await el('extractCards').click();
   await el('cardStatus').filter({hasText:'일시적 판독 실패'}).waitFor();
   ok(await el('slides').inputValue()==='꼭 보존할 수기 문구'&&await el('refCaption').inputValue()==='게시물 본문'&&!await el('cardOK').isChecked(),width+' px failed analysis preserves user edits');
+  await el('slides').fill('');await el('cardScenes').fill('');
+  await ref.getByText('캡션만으로 각색하기').click();
+  ok((await el('refSummary').innerText()).includes('카드뉴스 캡션만')&&await el('refFormat').inputValue()==='cardnews'&&!await el('adaptOK').isChecked(),width+' px isolated caption keeps card output and requires explicit review');
   await ref.close();
 
   await back();

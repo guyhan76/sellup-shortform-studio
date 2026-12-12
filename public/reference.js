@@ -81,7 +81,7 @@ function setupReferences({api,getClient,legacyBusy}){
  }
  function replaceCopy(){
   if((val('slides')||val('cardScenes'))&&!confirm('사진이나 순서를 바꾸면 장별 문구와 사진 설명이 초기화됩니다. 계속할까요?'))return false;
-  $('slides').value=$('cardScenes').value='';
+  $('slides').value=$('cardScenes').value='';updateNext();
   return true;
  }
  $('clearCards').onclick=()=>{
@@ -256,7 +256,7 @@ function setupReferences({api,getClient,legacyBusy}){
      try{ready=await prepareAlbum(data.photos)}catch{warning='사진을 모두 읽지 못했습니다. 직접 선택하세요.'}
      source('cards',true,true);
      photos=ready;paintCards();
-     $('refCaption').value=data.caption||'';$('question').value='';
+     $('refCaption').value=data.caption||'';$('question').value='';updateNext();
      const note=ready.length?'카드뉴스 '+ready.length+'장을 불러왔습니다.':warning||'사진 파일을 선택하세요.';
      say('mediaStatus',note+(data.caption?' 공개 캡션을 입력했습니다.':' 캡션을 직접 입력하거나 캡처를 선택하세요.'));
      return;
@@ -347,15 +347,16 @@ function setupReferences({api,getClient,legacyBusy}){
  };
 
  function captionOnly(){
-  return src!=='cards'&&val('refCaption')&&!['spoken','subtitle','action'].some(val);
+  const keys=src==='cards'?['slides','cardScenes']:['spoken','subtitle','action'];
+  return !!val('refCaption')&&!keys.some(val);
  }
  function updateNext(){
   say('refNext',captionOnly()?'캡션만으로 각색하기':'원문 확인하고 각색하기');
  }
  function sourceData(){
   const common={caption:val('refCaption'),signal:val('signal'),question:val('question')};
-  if(src==='cards')return {...common,kind:'cards',slides:val('slides'),scenes:val('cardScenes')};
   if(captionOnly())return {...common,kind:'caption'};
+  if(src==='cards')return {...common,kind:'cards',slides:val('slides'),scenes:val('cardScenes')};
   return {...common,kind:'reel',spoken:val('spoken'),subtitle:val('subtitle'),action:val('action')};
  }
  function goSettings(revise){
@@ -366,7 +367,8 @@ function setupReferences({api,getClient,legacyBusy}){
    return say('sourceNotice',src==='cards'?'사진 문구·설명을 추출하거나 직접 입력하세요.':'대사를 추출하거나 대사·자막·동작 또는 게시물 캡션을 입력하세요.');
   }
   say('sourceNotice','');video.pause();
-  say('refSummary',(src==='cards'?'카드뉴스':r.kind==='caption'?'릴스 캡션만':'릴스')+' · '+r.signal+' 기준\n'+snippet.slice(0,110)+(snippet.length>110?'…':''));
+  const label=src==='cards'?'카드뉴스':src==='link'&&!$('openOriginal').href.includes('/reel/')?'게시물':'릴스';
+  say('refSummary',(r.kind==='caption'?label+' 캡션만':src==='cards'?'카드뉴스':'릴스')+' · '+r.signal+' 기준\n'+snippet.slice(0,110)+(snippet.length>110?'…':''));
   toggle('reviseRow',revise);
   $('refChanges').value='';
   say('adaptScript',revise?'AI 수정안 만들기':'AI 기획 대본 만들기');
