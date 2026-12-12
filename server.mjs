@@ -146,8 +146,17 @@ const server=http.createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,'http://localhost').pathname;
   if(serveBrand(req,res,path))return;
+  if(req.method==='GET'&&path==='/studio-tools/'){
+   res.writeHead(302,{Location:'/studio-tools','Cache-Control':'no-store'});res.end();return;
+  }
   if(req.method==='GET'&&studioAssets.has(path)){
-   await db.transaction(async()=>requireUser(req));
+   const user=await db.transaction(async()=>sessionUser(req));
+   // A cross-site navigation may arrive without the Strict session cookie.
+   // The sign-in page checks it again same-origin. Keep API and asset requests private.
+   if(!user&&path==='/studio-tools'&&req.headers.accept?.includes('text/html')){
+    res.writeHead(302,{Location:'/?next=studio','Cache-Control':'no-store'});res.end();return;
+   }
+   if(!user)fail(401,'로그인이 필요합니다.');
    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
    const [file,type]=studioAssets.get(path);res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});res.end(readFileSync(resolve(ROOT,file)));return;
   }
