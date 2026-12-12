@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { initialAdminCredentials } from './admin-config.mjs';
 import { normalizeDriveLink } from './drive-links.mjs';
 import { financeState, financeAction, deliveryDate } from './finance.mjs';
 import { brief, generatePlan, aiEnabled } from './planning.mjs';
@@ -52,8 +53,7 @@ function checkPassword(p,h){try{const [salt,want]=h.split(':');return timingSafe
 const emailOK=s=>typeof s==='string'&&s.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 const passOK=s=>typeof s==='string'&&s.length>=12&&s.length<=200;
 await db.transaction(async()=>{if(!await db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").get()){
- const em=process.env.ADMIN_EMAIL?.trim().toLowerCase(),pw=process.env.ADMIN_PASSWORD;
- if(!emailOK(em)||!passOK(pw))throw Error('Set ADMIN_EMAIL and ADMIN_PASSWORD (12–200 characters) for initial setup.');
+ const {email:em,password:pw}=initialAdminCredentials(process.env,emailOK,passOK);
  await db.prepare('INSERT INTO users(id,email,pwd,role) VALUES(?,?,?,?)').run(rand(),em,passwordHash(pw),'admin');
 }});
 const dummyHash=passwordHash(rand());
