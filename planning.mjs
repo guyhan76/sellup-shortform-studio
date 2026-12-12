@@ -1,3 +1,4 @@
+import {assess,designSchema,partsSchema,presentation,workshop} from './quality.mjs';
 // Planning guide derived from AGENTS.md and the first/second lecture notes.
 // No live AI call unless enabled and explicitly selected. All generated text is an internal draft.
 export const goals=['구매','상담','예약','댓글','DM','저장','팔로우'];
@@ -11,6 +12,7 @@ export const objectives={
 };
 export function brief(f){
  const b={
+  presentation:presentation(f),route:clean(f.route,400,'전환 경로'),
   topic:clean(f.topic,200,'주제',true),target:clean(f.target,200,'타겟'),
   problem:clean(f.problem,400,'고객 고민',true),benefit:clean(f.benefit,400,'핵심 이익',true),
   evidence:clean(f.evidence,1200,'확인된 근거'),goal:clean(f.goal,20,'행동 목표',true),
@@ -93,7 +95,7 @@ const S={type:'string'},I={type:'integer'};
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 const list=items=>({type:'array',items});
 export const planSchema=object({
- concept:S,headlines:list(object({text:S,empathy:I,benefit:I,curiosity:I,reason:S})),recommended:I,target:S,
+ design:designSchema,concept:S,headlines:list(object({parts:partsSchema,text:S,empathy:I,benefit:I,curiosity:I,reason:S})),recommended:I,target:S,
  scenes:list(object({dialogue:S,subtitle:S,direction:S,edit:S})),cta:S,caption:S,tips:S,
  cards:list(object({title:S,body:S,direction:S})),review:S,warnings:list(S)
 });
@@ -113,16 +115,16 @@ export function validatePlan(p,b){
     !validList(p.cards,b.format==='cardnews'?8:0,c=>nonempty(c.title,300)&&nonempty(c.body,500)&&nonempty(c.direction,300))||
     !Array.isArray(p.warnings)||p.warnings.length>20||p.warnings.some(w=>!nonempty(w,500)))invalid();
  const scenes=p.scenes.map((s,i)=>({...s,...times[i]}));
- scenes[0].dialogue=scenes[0].subtitle=p.headlines[p.recommended].text;
+ scenes[0].subtitle=p.headlines[p.recommended].text;
  scenes[3].dialogue=p.cta;
  const copy=[...p.headlines.map(h=>h.text),...scenes.flatMap(s=>[s.dialogue,s.subtitle]),p.caption,...p.cards.flatMap(c=>[c.title,c.body])].join('\n');
- const facts=[b.topic,b.benefit,b.evidence,b.offer].join('\n').replace(/[ ,]/g,'');
+ const facts=[b.topic,b.benefit,b.evidence,b.offer,b.route].join('\n').replace(/[ ,]/g,'');
  const claimPattern=/\d+(?:\.\d+)?(?:%|퍼센트|만?원|배|kg|㎏|개월|ml|mg)/gi;
  const figures=copy.toLowerCase().replace(/[ ,]/g,'').match(claimPattern)||[];
  const known=new Set(facts.toLowerCase().match(claimPattern)||[]);
  if(figures.some(x=>!known.has(x))||/무조건\s*(?:성공|효과|감량)|부작용\s*(?:제로|없)|완치\s*보장/.test(copy))
   fail('확인되지 않은 수치나 보장 표현이 있어 초안을 보류했습니다. 확인된 근거를 점검해 주세요.',502);
- return {...p,scenes};
+ return {...p,scenes,quality:assess({...p,scenes},b)};
 }
 
 // Editorial rules distilled from docs/training/01 (2, 3, 5), 02 (1, 2) and AGENTS.md.
@@ -133,14 +135,15 @@ export function instructions(b){
   '주제 한 가지, 타겟 한 유형, 이익 한 가지, 마지막 행동 한 가지. 기획 목적은 '+b.type+'. '+objectives[b.type],
   'concept에 첫 화면과 다음 컷을 보고 싶은 이유를 한 문장으로 기획한다. target에 구체적인 사람과 고민을 쓴다. 제공된 말투와 색상은 대사와 편집에 반영한다.',
   '1차 강의. 제품은 사용 전 망설임을 실제 동작으로 해결하고 서비스는 맡기기 전 질문에 담당자가 일상어로 답한다. 과장된 감탄, 조사 병기, 광고주 시점의 훈계를 걷어낸다.',
-  '2차 강의. 이문공호(이기심·문제 제기와 해결·공감·호기심)를 적용한다. headlines는 이익 중심 A형, 상황 공감형, 다음 장면이 궁금한 질문형의 서로 다른 3개. A형은 타겟·확인된 수치가 있으면 수치·이익·행동을 압축한다.',
-  '각 헤드는 첫 3초에 읽히는 한마디. empathy(내 얘기), benefit(얻는 이익), curiosity(궁금증)를 각 1~5 정수로 평가하고 reason으로 문구에 근거한 이유를 한 줄 쓴다. recommended는 최적 후보의 0부터 시작하는 인덱스다.',
+  '2차 강의. 이문공호(이기심·문제 제기와 해결·공감·호기심)를 적용한다. headlines는 이익 중심 A형, 상황 공감형, 다음 장면이 궁금한 질문형의 서로 다른 3개. A형은 타겟·본문에서 증명할 수치·이익·행동을 압축한다.',
+  workshop(b),
+  '각 헤드는 첫 3초에 보이는 두 줄 이내 화면 문구. empathy(내 얘기), benefit(얻는 이익), curiosity(궁금증)를 각 1~5 정수로 평가하고 reason으로 문구에 근거한 이유를 한 줄 쓴다. recommended는 최적 후보의 0부터 시작하는 인덱스다.',
   'scenes는 정확히 4개다. 시간표 '+JSON.stringify(timing(b.duration))+'. 각 장면 dialogue는 초당 한글 4~5음절 안팎의 구어체, subtitle은 짧은 핵심어 또는 빈 문자열, direction은 구도와 실제 동작, edit는 컷 전환·자막 위치를 적는다.',
   '공백과 문장부호를 제외한 한국어 대사 권장 글자 수. '+speechGuide(b.duration).map(s=>s.role+' '+s.min+'~'+s.max+'자').join(', ')+'. 길이를 맞출 때 자막과 촬영 설명은 포함하지 않는다.',
-  '세 후보 모두 3초 안에 말할 수 있게 줄인다. 첫마디에 결론과 지시를 몰아넣지 않는다. 본문에서는 실제로 불편했던 순간을 짚고, 근거가 있는 동작과 바뀐 결과를 들려준다.',
+  '추천 헤드와 별개로 첫 대사만 3초 안에 말하도록 줄인다. 첫마디에 결론과 지시를 몰아넣지 않는다. 본문에서는 실제로 불편했던 순간을 짚고, 근거가 있는 동작과 바뀐 결과를 들려준다.',
   (b.duration===30?'해결·근거의 15초 대사는 짧은 문장 3개로 구성한다. 시연의 첫 동작, 다음 동작, 시청자가 얻는 차이를 순서대로 말한다.':'해결·근거 대사는 방법과 결과를 짧게 이어서 말한다.')+' 화면 없이 대사만 들어도 방법과 이익이 이해돼야 한다. 입력에 없는 사실이나 군더더기로 길이를 채우지 않는다.',
   '문장을 연결어미로 끝내거나 실제 설명을 촬영 지시에만 넣지 않는다. 마지막에는 왜 이 행동이 유용한지 담아 한 가지만 요청한다. 색상을 지정한 대상 외에는 강조색을 추가하지 않는다.',
-  '첫 대사와 첫 자막은 추천 헤드와 일치시킨다. 공감 다음에 실제 시연과 입력 근거를 보여 준다. tips에 장소와 첫 동작을 제안한다. 마지막 대사는 cta와 동일하게, caption과 카드 마지막도 goal 행동 하나만 유도한다.',
+  '첫 자막은 추천 헤드와 일치시킨다. 첫 대사는 화면 문구를 되풀이하지 않는다. design.proof는 scenes[2].dialogue에서만 그대로 인용한다. 카드뉴스라면 2~7장의 문구에서 인용한다. 공감 다음에 실제 시연과 입력 근거를 보여 준다. tips에 장소와 첫 동작을 제안한다. 마지막 대사는 cta와 동일하게, caption과 카드 마지막도 goal 행동 하나만 유도한다.',
   b.format==='cardnews'?'cards는 4:5 카드뉴스 8장. 표지 → 상황 → 문제 → 해결 → 사용법 → 근거 → 이익 → CTA. 한 장 한 메시지, 제목·본문·디자인 지시를 구분한다.':'cards는 빈 배열이다.',
   '새로운 수치, 할인, 후기, 희소성, 연락처, 성과, 의학적 보장 표현을 만들지 않는다. 근거가 없으면 시연 제안으로 한정하고 warnings에 확인할 내용을 적는다.',
   b.revision?'revision은 편집 중인 초안과 수정 희망 사항이다. 기존 초안을 사실 근거로 삼지 말고 요청의 취지를 반영해 전 항목의 일관성을 맞춘다.':'',

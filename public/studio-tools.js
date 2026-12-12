@@ -26,7 +26,25 @@ function updateBrandGuide(){
 let activeClient='',references;
 const draftFields=['draftTitle','draftHook','draftScript','draftCaption'];
 const values=()=>Object.fromEntries(draftFields.map(key=>[key,$(key).value]));
+// Findings refer only to the original generation. Editing never starts a paid review.
+function showQuality(id,q,edited){
+ const root=$(id);root.replaceChildren();
+ if(!q)return;
+ const box=node('details',null,'quality');
+ const heading=edited?'편집 전 원안':q.goal+' 목표';
+ box.append(node('summary',heading+' · '+(q.issues.length?'확인할 항목 '+q.issues.length+'개':'헤드와 본문 근거 보기')));
+ box.open=q.issues.length>0&&!edited;
+ if(q.issues.length)box.append(node('p',q.issues.join('\n'),'issue'));
+ box.append(node('strong','선택한 이익'),node('p',q.selection),node('p',q.points.join('\n')),
+  node('strong','후보별 네 요소'),...q.heads.map((h,i)=>node('p',(i+1)+' · '+h)),
+  node('strong','본문 근거'),node('p',q.proof.join('\n')||'근거 확인 필요'),
+  node('p','문구와 개수를 확인한 결과입니다. 실제 시연과 제공 약속은 게시 전에 확인하세요.'));
+ root.append(box);
+}
+function updateStyle(){ $('styleRow').hidden=form.elements.format.value==='cardnews' }
+form.elements.format.addEventListener('change',updateStyle);
 function updateMode(){
+ updateStyle();
  const ai=$('mode').value==='ai';
  $('aiOptions').hidden=!ai;
  $('rewriteBox').hidden=!ai||!draft;
@@ -90,7 +108,7 @@ function checkPacing(){
   const at=script.indexOf('\n'+marker);
   if(at<0)continue;
   const line=script.slice(at+marker.length+1).split(/\n(?:\[자막\]|촬영:|편집:|\n)/,1)[0].trim();
-  const chars=Array.from(line.replace(/[^\p{L}\p{N}]/gu,'')).length;
+  const chars=Array.from(line.replace(/\[(친구|진행자)\]/g,'').replace(/[^\p{L}\p{N}]/gu,'')).length;
   const unfinished=/(?:하면|두면|보면|라면|는데|니까|하고|해서|다가|지만|려면)[\s….,'”"]*$/u.test(line);
   const hint=chars>max?'대사를 줄여 보세요.':chars<min&&role==='해결·근거'?'시연 과정과 결과를 대사로 들려주세요.':chars<min?'전달할 내용을 조금 더 구체화해 보세요.':'';
   if(hint||unfinished)issues.push(label+' · '+chars+'자 (권장 '+min+'~'+max+'자) '+[unfinished?'문장 끝을 확인하세요.':'',hint].filter(Boolean).join(' '));
@@ -105,6 +123,7 @@ function displayDraft(){
  $('modeLabel').textContent=[draft.clientName,draft.type,draft.mode==='ai'?'AI 초안 · 검수 필요':'강의 공식 기반 초안 · AI 호출 없음'].join(' · ');
  for(const key of draftFields)$(key).value=draft.fields[key];
  checkPacing();
+ showQuality('planQuality',draft.quality,draft.edited);
  $('planOutput').replaceChildren(...(draft.review?[node('p',draft.review,'review')]:[]),...draft.warnings.map(w=>node('p',w,'note')));
  $('saveFeedback').textContent=draft.saved?'이미 저장한 초안입니다.':'';
  $('savePlan').disabled=draft.saved;
@@ -120,7 +139,10 @@ function lock(value){
 $('mode').addEventListener('change',updateMode);
 $('rewrite').addEventListener('change',updateMode);
 form.addEventListener('input',e=>{if(e.target!==consent)consent.checked=false});
-$('result').addEventListener('input',()=>{consent.checked=false});
+$('result').addEventListener('input',()=>{
+ consent.checked=false;
+ if(draft&&!draft.edited){draft.edited=true;showQuality('planQuality',draft.quality,true)}
+});
 $('revisePlan').addEventListener('click',()=>{
  $('mode').value='ai';$('rewrite').checked=true;updateMode();$('changes').focus();
 });
@@ -148,7 +170,7 @@ form.addEventListener('submit',async e=>{
   const fields={draftTitle:f.revision?$('draftTitle').value:f.topic,draftHook:plan.headlines[plan.recommended].text,draftScript:formatPlan(plan),draftCaption:plan.caption};
   if(fields.draftScript.length>20000)throw Error('대본이 저장 한도를 넘었습니다. 분량을 줄여 주세요.');
   previous=draft?{...draft,fields:values()}:null;
-  draft={id:crypto.randomUUID(),clientId:f.clientId,clientName:client.name,type:f.type,fields,mode:plan.mode,speechGuide:plan.speechGuide,review:plan.review,warnings:plan.warnings,saved:false};
+  draft={id:crypto.randomUUID(),clientId:f.clientId,clientName:client.name,type:f.type,fields,mode:plan.mode,speechGuide:plan.speechGuide,review:plan.review,quality:plan.quality,warnings:plan.warnings,saved:false};
   feedback.textContent='';displayDraft();
  }catch(err){feedback.textContent=err.message}
  finally{consent.checked=false;lock(false)}

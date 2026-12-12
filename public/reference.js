@@ -3,7 +3,7 @@ function setupReferences({api,getClient,legacyBusy}){
  const $=id=>document.getElementById(id);
  const val=id=>$(id).value.trim();
  const panel=$('reference'),video=$('preview');
- const inputs=['spoken','subtitle','action','slides','cardScenes','refCaption','question','refTopic','refFacts','refTarget','refTone','refChanges'];
+ const inputs=['spoken','subtitle','action','slides','cardScenes','refCaption','question','refTopic','refFacts','refRoute','refTarget','refTone','refChanges'];
  const fields=['refTitle','refHead','refBody','refCTA','refPost'];
  const read=()=>Object.fromEntries(fields.map(k=>[k,val(k)]));
  let src='link',media=null,mediaURL='',busy=false,available=false,step=1,current=null,prior=null;
@@ -163,8 +163,8 @@ function setupReferences({api,getClient,legacyBusy}){
  function wipe(){
   clearVideo();
   for(const key of [...inputs,...fields,'reelUrl'])$(key).value='';
-  for(const key of ['signal','refFormat','refType','refGoal','refDuration'])$(key).selectedIndex=0;
-  for(const id of ['choices','observations','sourceNotice','refSaved','refReview','refSummary','refLabel','adaptStatus'])say(id,'');
+  for(const key of ['signal','refFormat','refType','refGoal','refDuration','refStyle'])$(key).selectedIndex=0;
+  for(const id of ['choices','observations','refQuality','sourceNotice','refSaved','refReview','refSummary','refLabel','adaptStatus'])say(id,'');
   for(const d of panel.querySelectorAll('details'))d.open=false;
   current=prior=null;toggle('reviseRow',false);toggle('refRestore',false);
   source('link',true);showStep(1);controls();
@@ -183,12 +183,12 @@ function setupReferences({api,getClient,legacyBusy}){
   toggle('reelInput',kind!=='cards');
   for(const id of ['cardInput','slidesRow','scenesRow'])toggle(id,kind==='cards');
   $('refFormat').value=kind==='cards'?'cardnews':'shortform';
-  toggle('durationRow',kind!=='cards');say('sourceNotice','');
+  toggle('durationRow',kind!=='cards');toggle('refStyleRow',kind!=='cards');say('sourceNotice','');
   return true;
  }
  $('switchCards').onclick=()=>source('cards');
  for(const b of panel.querySelectorAll('[data-source]'))b.onclick=()=>source(b.dataset.source);
- $('refFormat').onchange=()=>toggle('durationRow',val('refFormat')==='shortform');
+ $('refFormat').onchange=()=>{for(const id of ['durationRow','refStyleRow'])toggle(id,val('refFormat')==='shortform')};
  $('removeReel').onclick=()=>{clearVideo();toggle('fileRow',true)};
  function updateLink(){
   const link=$('openOriginal');
@@ -392,6 +392,9 @@ function setupReferences({api,getClient,legacyBusy}){
   if(e.target!==$('adaptOK'))$('adaptOK').checked=false;
   if(e.target!==$('extractOK'))$('extractOK').checked=false;
   if(e.target===$('refHead'))markChoice();
+  if(step===3&&current&&fields.includes(e.target.id)){
+   current.edited=true;showQuality('refQuality',current.plan.quality,true);
+  }
   if(step===3&&current?.saved){
    current.saved=false;current.id=crypto.randomUUID();
    say('refSaved','수정한 대본은 새 내부 초안으로 저장됩니다.');controls();
@@ -416,6 +419,7 @@ function setupReferences({api,getClient,legacyBusy}){
   $('observations').replaceChildren(...[['첫 장면',a.hook],['시청자 고민',a.need],['해결책이 등장하는 순간',a.transition],['전개 순서',a.rhythm],['새 대본의 타겟',plan.target],['연출 지시',plan.directions]].map(([label,content])=>{
    const p=document.createElement('p'),b=document.createElement('strong');b.textContent=label;p.append(b,'\n'+content);return p;
   }));
+  showQuality('refQuality',plan.quality,current.edited);
   say('refReview',plan.review);
   say('refSaved',current.saved?'저장한 초안입니다.':'고객에게 공유되지 않습니다.');
   toggle('refRestore',!!prior);showStep(3);controls();
@@ -427,7 +431,7 @@ function setupReferences({api,getClient,legacyBusy}){
   if(!val('refTopic'))reason('각색할 주제 또는 상품을 입력하세요.');
   if(!$('adaptOK').checked)reason('전송 전에 비용 동의를 확인하세요.');
   const b={reference:sourceData(),topic:val('refTopic'),target:val('refTarget'),tone:val('refTone'),facts:val('refFacts'),
-   format:val('refFormat'),duration:Number(val('refDuration')),goal:val('refGoal'),type:val('refType'),consent:true};
+   route:val('refRoute'),presentation:val('refStyle'),format:val('refFormat'),duration:Number(val('refDuration')),goal:val('refGoal'),type:val('refType'),consent:true};
   if(!$('reviseRow').hidden){
    if(!val('refChanges'))reason('수정 요청을 입력하세요.');
    b.revision={request:val('refChanges'),head:val('refHead'),body:val('refBody'),cta:val('refCTA')};

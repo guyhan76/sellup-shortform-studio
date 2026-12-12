@@ -1,3 +1,4 @@
+import {assess,designSchema,partsSchema,presentation,workshop} from './quality.mjs';
 import {aiEnabled,goals,objectives,speechGuide} from './planning.mjs';
 
 function fail(message,status=400){throw Object.assign(Error(message),{status})}
@@ -154,7 +155,7 @@ export function referenceBrief(f){
  }
  if(!['조회수','댓글','조회수와 댓글','기타'].includes(input.signal))fail('참고 기준을 선택하세요.');
  ref.signal=input.signal;ref.question=text(input.question,400);
- const b={reference:ref,topic:text(f.topic,240,true),facts:text(f.facts,1600),target:text(f.target,200),
+ const b={presentation:presentation(f),route:text(f.route,400),reference:ref,topic:text(f.topic,240,true),facts:text(f.facts,1600),target:text(f.target,200),
   tone:text(f.tone,200),goal:text(f.goal,20,true),type:text(f.type,20,true),format:f.format,duration:Number(f.duration)};
  if(!goals.includes(b.goal)||!Object.hasOwn(objectives,b.type)||!['shortform','cardnews'].includes(b.format)||![15,20,30].includes(b.duration))fail('기획 목적과 길이, 행동을 확인하세요.');
  if(f.revision!=null)b.revision={request:text(f.revision.request,400,true),head:text(f.revision.head,200,true),body:text(f.revision.body,5000,true),cta:text(f.revision.cta,400,true)};
@@ -162,7 +163,7 @@ export function referenceBrief(f){
 }
 const schema=obj({
  analysis:obj({hook:str,need:str,transition:str,rhythm:str}),
- target:str,headlines:list(obj({text:str,empathy:int,benefit:int,curiosity:int,reason:str})),recommended:int,
+ design:designSchema,target:str,headlines:list(obj({parts:partsSchema,text:str,empathy:int,benefit:int,curiosity:int,reason:str})),recommended:int,
  body:list(str),cta:str,caption:str,directions:str,review:str
 });
 export function referencePrompt(b){
@@ -174,12 +175,13 @@ export function referencePrompt(b){
   b.reference.kind==='caption'?'게시물 캡션만 제공됐다. 문구의 첫 줄, 나열 순서, 마무리만 근거로 분석한다. 사진, 영상의 대사·장면·속도는 미확인이다.':'제공된 대사·자막·동작과 캡션을 구분한다.',
   '카드뉴스에서 slides는 장별 원문, scenes는 보이는 구도와 사물 설명, caption은 작성자의 게시글이다. 사진 설명과 판독 불가 부분을 원문으로 인용하지 않는다. 표지의 질문, 장을 넘기는 장치, 답을 공개하는 순서, 마지막 행동과 캡션의 관계를 분석한다.',
   '흔한 불편과 비용을 쌓은 뒤 제품을 공개하는 구조인지, 원인 설명 뒤 해결책을 소개하는지, 결과부터 보여주는지 구분한다. 조회수는 첫 시선, 댓글은 반복되는 질문과 행동 의도를 살핀다. 참고 기준은 사용자의 선택이다. 실제 성과 원인·매출·댓글을 지어내지 않는다.',
-  '원본에서 관찰한 궁금증, 정보 공개 순서, 컷 리듬과 형식을 새 주제에 살린다. 카드 문구와 게시 캡션은 역할을 따로 분석한다. 원본 문장 복제, 상품명 치환, 타사 수치·성분·후기·가격·희소성·건강 효능 전용 금지. 사실은 topic과 facts에 있는 내용만. 없으면 과장 없는 제안과 촬영할 시연으로 한정한다.',
-  '이문공호(이기심, 문제 제기와 해결, 공감, 호기심)를 적용한다. 고객의 말투로 A형(타겟·검증된 수치가 있을 때만 수치·이익·행동), 공감형, 호기심형 헤드카피를 서로 다르게 정확히 3개 쓴다. 내 얘기인가, 얻는 이익과 다음 장면을 볼 이유가 있는가. 공감·이기심·호기심을 각 1~5 정수로 평가하고 문구별 이유를 한 줄 쓴다. recommended는 0~2 중 하나.',
+  '원본에서 관찰한 궁금증, 정보 공개 순서, 컷 리듬과 형식을 새 주제에 살린다. 카드 문구와 게시 캡션은 역할을 따로 분석한다. 원본 문장 복제, 상품명 치환, 타사 수치·성분·후기·가격·희소성·건강 효능 전용 금지. 사실은 topic과 facts, route에 있는 내용만. 없으면 과장 없는 제안과 촬영할 시연으로 한정한다.',
+  '이문공호(이기심, 문제 제기와 해결, 공감, 호기심)를 적용한다. 고객의 말투로 A형(타겟·본문에서 증명할 수치·이익·행동), 공감형, 호기심형 헤드카피를 서로 다르게 정확히 3개 쓴다. 내 얘기인가, 얻는 이익과 다음 장면을 볼 이유가 있는가. 공감·이기심·호기심을 각 1~5 정수로 평가하고 문구별 이유를 한 줄 쓴다. recommended는 0~2 중 하나.',
+  workshop(b),
   '양자택일형이라면 두 선택의 기준을 첫 문장에서 궁금하게 하고, 본문에서 구체적인 항목을 하나씩 비교하며 이유를 바로 말한다. 반복된 질문이 있으면 새 주제에 맞는 질문으로 바꾸고 마지막 행동 하나로 연결한다. 근거가 약한 효능이나 단정적 추천은 쓰지 않는다.',
   '추천 헤드로 시작한다. body에 헤드와 행동문구를 중복하지 않는다. 화면에 없는 사실이나 지시를 대사로 넣지 않는다. cta에는 '+b.goal+' 하나만 자연스럽게 요청한다. caption은 같은 행동으로 마무리하고, review는 확인할 사실만 짧게. 타겟과 연출 지시는 분리한다.',
   card?'4:5 카드뉴스 원고 8장. 첫 장은 헤드카피, body는 2~7장의 원고 정확히 6개, 마지막 장은 행동문구다. 각 항목은 번호 없이 짧은 제목과 3줄 이내 본문으로 쓴다. 장마다 메시지는 하나. directions에 장별 시각적 흐름을 적는다.':
-   '릴스 '+b.duration+'초. 첫마디 3초 이내. 일반 대사형은 공감→시연과 근거→얻는 이익을 완결된 구어체로 쓴다. 본문 분량은 공백 제외 약 '+speechGuide(b.duration).slice(1,3).reduce((n,s)=>n+s.min,0)+'~'+speechGuide(b.duration).slice(1,3).reduce((n,s)=>n+s.max,0)+'자. body는 순서대로 실제로 말할 대사 단락 2~12개, 자막과 촬영·편집은 directions에 시간 순서대로 쓴다. 단, OX·순위·퀴즈처럼 동작이 답이면 내레이션을 강제하지 않고 body에 [자막]과 [동작]을 순서대로 쓴다. OX는 ○만 누적하고 ×에서 기존 목록을 유지한다. 미확인 판단을 임의로 만들지 않는다.',
+   '릴스 '+b.duration+'초. 첫 화면 헤드와 다른 첫마디를 body[0]에 3초 이내로 쓴다. 30초는 첫마디 뒤 3~8초 공감, 8~23초 해결과 근거, 23~30초 CTA다. 15초와 20초는 짧게 압축한다. 일반 대사형은 공감→시연과 근거→얻는 이익을 완결된 구어체로 쓴다. 본문 분량은 공백 제외 약 '+speechGuide(b.duration).slice(0,3).reduce((n,s)=>n+s.min,0)+'~'+speechGuide(b.duration).slice(0,3).reduce((n,s)=>n+s.max,0)+'자. body는 순서대로 실제로 말할 대사 단락 2~12개, 자막과 촬영·편집은 directions에 시간 순서대로 쓴다. 단, OX·순위·퀴즈처럼 동작이 답이면 내레이션을 강제하지 않고 body에 [자막]과 [동작]을 순서대로 쓴다. OX는 ○만 누적하고 ×에서 기존 목록을 유지한다. 미확인 판단을 임의로 만들지 않는다.',
   b.revision?'수정 요청에 맞춰 현재 편집한 원고에서 지정한 부분을 중심으로 수정한다. 기존 초안은 근거가 아니다.':'',
   '최종 검수. 첫 장면의 약속을 본문이 실제로 답하는지, 원본의 어떤 전환을 살렸는지, 단일 CTA와 확인된 근거인지 확인하고 부족하면 출력 전에 수정한다.'
  ].filter(Boolean).join('\n');
@@ -196,14 +198,14 @@ function validResult(r,b){
     !good(r.directions,1800)||typeof r.review!=='string'||r.review.length>600)reject();
  const copy=[...r.headlines.map(h=>h.text),...r.body,r.cta,r.caption].join('\n');
  const figures=s=>s.toLowerCase().replace(/[ ,]/g,'').match(/\d+(?:\.\d+)?(?:%|퍼센트|만?원|배|kg|㎏|개월|ml|mg)/gi)||[];
- const facts=new Set(figures(b.topic+'\n'+b.facts));
+ const facts=new Set(figures(b.topic+'\n'+b.facts+'\n'+b.route));
  if(figures(copy).some(x=>!facts.has(x))||/무조건\s*(성공|효과|감량)|부작용\s*(제로|없)|완치\s*보장/.test(copy))
   fail('새 광고주 자료에서 확인할 수 없는 수치나 보장 표현이 있어 초안을 보류했습니다.',502);
  const norm=s=>s.replace(/[\s\p{P}]/gu,'').toLowerCase();
  const original=norm([b.reference.spoken,b.reference.subtitle,b.reference.slides,b.reference.scenes,b.reference.caption].join(' '));
  if([...r.body,...r.headlines.map(h=>h.text),r.cta,r.caption].map(norm).some(line=>line.length>=22&&original.includes(line)))
   fail('참고 원문과 같은 긴 문장이 있어 초안을 보류했습니다.',502);
- return r;
+ return {...r,quality:assess(r,b)};
 }
 export async function adapt(f,env=process.env,fetcher=fetch){
  allow(f,env);
