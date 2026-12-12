@@ -1,11 +1,13 @@
-'use strict';
-function setupReferences({api,getClient,legacyBusy}){
+import {parseReferenceLink,networks,transcriptText} from './link-tools.mjs';
+export function setupReferences({api,showQuality,getClient,legacyBusy}){
  const $=id=>document.getElementById(id);
  const val=id=>$(id).value.trim();
  const panel=$('reference'),video=$('preview');
- const inputs=['spoken','subtitle','action','slides','cardScenes','refCaption','question','refTopic','refFacts','refRoute','refTarget','refTone','refChanges'];
+ const channels={instagram:'인스타그램 릴스',youtube:'유튜브 쇼츠',tiktok:'틱톡'};
+ const inputs=['publicTitle','spoken','subtitle','action','slides','cardScenes','refCaption','question','refTopic','refFacts','refRoute','refTarget','refTone','refChanges'];
  const fields=['refTitle','refHead','refBody','refCTA','refPost'];
  const read=()=>Object.fromEntries(fields.map(k=>[k,val(k)]));
+ let loadedUrl='',loadedPlatform='',stale=false;
  let src='link',media=null,mediaURL='',busy=false,available=false,step=1,current=null,prior=null;
  const toggle=(id,visible)=>{$(id).hidden=!visible};
  const say=(id,msg)=>{$(id).textContent=msg};
@@ -163,7 +165,7 @@ function setupReferences({api,getClient,legacyBusy}){
  function wipe(){
   clearVideo();
   for(const key of [...inputs,...fields,'reelUrl'])$(key).value='';
-  for(const key of ['signal','refFormat','refType','refGoal','refDuration','refStyle'])$(key).selectedIndex=0;
+  for(const key of ['signal','refFormat','refChannel','refType','refGoal','refDuration','refStyle'])$(key).selectedIndex=0;
   for(const id of ['choices','observations','refQuality','sourceNotice','refSaved','refReview','refSummary','refLabel','adaptStatus'])say(id,'');
   for(const d of panel.querySelectorAll('details'))d.open=false;
   current=prior=null;toggle('reviseRow',false);toggle('refRestore',false);
@@ -171,40 +173,57 @@ function setupReferences({api,getClient,legacyBusy}){
  }
  function source(kind,force=false,keepLink=false){
   if(!force&&src===kind)return true;
-  const linked=keepLink||(src!=='file'&&kind!=='file');
-  const clear=['spoken','action','subtitle','slides','cardScenes',...(linked?[]:['refCaption','question','reelUrl'])];
+  const linked=keepLink||(['link','cards'].includes(src)&&['link','cards'].includes(kind));
+  const clear=['publicTitle','spoken','action','subtitle','slides','cardScenes',...(linked?[]:['refCaption','question','reelUrl'])];
   if(!force&&(media||hasPhotos()||clear.some(val))&&
     !confirm('참고 자료를 바꾸면 현재 사진·영상과 장별 원문이 초기화됩니다. 계속할까요?'))return false;
   clearVideo();resetCards();
   for(const k of clear)$(k).value='';
-  $('reelText').open=false;src=kind;updateLink();updateNext();
+  loadedUrl=loadedPlatform='';stale=false;toggle('publicInfo',false);
+  $('textFile').value='';say('textStatus','');
+  $('reelText').open=kind==='text';src=kind;updateLink();updateNext();
   for(const b of panel.querySelectorAll('[data-source]'))b.setAttribute('aria-pressed',String(b.dataset.source===kind));
-  toggle('fileRow',kind==='file');toggle('linkRow',kind!=='file');toggle('switchCards',false);
+  toggle('fileRow',kind==='file');toggle('linkRow',kind==='cards'||kind==='link');toggle('switchCards',false);
   toggle('reelInput',kind!=='cards');
   for(const id of ['cardInput','slidesRow','scenesRow'])toggle(id,kind==='cards');
   $('refFormat').value=kind==='cards'?'cardnews':'shortform';
-  toggle('durationRow',kind!=='cards');toggle('refStyleRow',kind!=='cards');say('sourceNotice','');
+  toggle('channelRow',kind!=='cards');toggle('durationRow',kind!=='cards');toggle('refStyleRow',kind!=='cards');say('sourceNotice','');
   return true;
  }
  $('switchCards').onclick=()=>source('cards');
  for(const b of panel.querySelectorAll('[data-source]'))b.onclick=()=>source(b.dataset.source);
- $('refFormat').onchange=()=>{for(const id of ['durationRow','refStyleRow'])toggle(id,val('refFormat')==='shortform')};
+ $('refFormat').onchange=()=>{for(const id of ['durationRow','refStyleRow','channelRow'])toggle(id,val('refFormat')==='shortform')};
  $('removeReel').onclick=()=>{clearVideo();toggle('fileRow',true)};
  function updateLink(){
-  const link=$('openOriginal');
-  link.hidden=true;link.removeAttribute('href');
-  try{
-   const u=new URL(val('reelUrl'));
-   const m=u.pathname.match(/^\/(?:[\w.]+\/)?(reel|reels|p)\/([a-zA-Z0-9_-]{4,80})\/?$/);
-   if(!m||u.protocol!=='https:'||u.port||u.username||u.password||!['instagram.com','www.instagram.com','m.instagram.com'].includes(u.hostname))return;
-   link.href='https://www.instagram.com/'+(m[1]==='p'?'p':'reel')+'/'+m[2]+'/';link.hidden=false;
-  }catch{}
+  const link=$('openOriginal'),p=parseReferenceLink(val('reelUrl'));
+  link.hidden=true;link.removeAttribute('href');toggle('platformLabel',!!p);
+  if(!p)return;
+  const label=networks[p.platform];
+  say('platformLabel',p.platform==='youtube'&&p.url.includes('/shorts/')?'유튜브 쇼츠':label);
+  link.href=p.url;link.textContent=label+'에서 원본 보기 ↗';link.hidden=false;
  }
+ const hasCopy=()=>hasPhotos()||['refCaption','spoken','subtitle','action','question','slides','cardScenes'].some(val);
  $('reelUrl').oninput=()=>{
   updateLink();
+  const next=parseReferenceLink(val('reelUrl'));
+  if(next&&next.url===loadedUrl)return;
   if(media)clearVideo();
+  if((loadedUrl||next)&&hasCopy())stale=true;
+  loadedUrl=loadedPlatform='';$('publicTitle').value='';toggle('publicInfo',false);
   say('mediaStatus','');toggle('fileRow',false);toggle('switchCards',false);
-  if(hasPhotos()||['refCaption','spoken','subtitle','action','question','slides','cardScenes'].some(val))say('mediaStatus','기존 원문을 유지했습니다. 새 링크의 내용과 일치하는지 확인하세요.');
+  if(hasCopy())say('mediaStatus','기존 원문을 유지했습니다. 새 링크의 내용과 일치하는지 확인하세요.');
+  updateNext();
+ };
+ $('textFile').onchange=()=>{
+  const file=$('textFile').files[0];if(!file)return;
+  $('textFile').value='';
+  run('textStatus','파일을 읽고 있습니다…',async()=>{
+   if(!file.size||file.size>1024*1024)reason('1MB 이하의 자막·대본 파일을 선택하세요.');
+   const text=transcriptText(await file.text(),file.name.split('.').pop().toLowerCase());
+   if(val('spoken')&&!confirm('기존 음성 대사를 파일 내용으로 교체할까요?'))return say('textStatus','기존 원문을 유지했습니다.');
+   $('spoken').value=text;updateNext();say('sourceNotice','');
+   say('textStatus','음성 대사에 '+text.length.toLocaleString('ko-KR')+'자를 입력했습니다. 원문을 확인하세요.');
+  });
  };
  function eventOnce(event){
   return new Promise((resolve,reject)=>{
@@ -244,10 +263,30 @@ function setupReferences({api,getClient,legacyBusy}){
  };
  $('loadReel').onclick=()=>run('mediaStatus','공개 게시물을 확인하고 있습니다…',async()=>{
   try{
-   const res=await fetch('/api/reference/link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:val('reelUrl'),allowCaption:true,allowCards:true})});
+   const requested=parseReferenceLink(val('reelUrl'));
+   if(!requested)reason('인스타그램·유튜브·틱톡 공유 링크를 확인하세요.');
+   const res=await fetch('/api/reference/link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:requested.url,allowCaption:true,allowCards:true})});
    if(!res.ok)reason((await res.json()).error);
    if(res.headers.get('content-type')?.includes('application/json')){
     const data=await res.json();
+    if(data.kind==='metadata'){
+     const p=parseReferenceLink(data.url);
+     if(!p||p.short||p.platform!==requested.platform||p.platform!==data.platform||(!requested.short&&p.url!==requested.url)||
+        !['youtube','tiktok'].includes(p.platform)||!data.title)reason('영상 정보를 확인할 수 없습니다.');
+     if(src==='cards'&&!source('link',false,true))return say('mediaStatus','기존 카드뉴스를 유지했습니다.');
+     if(stale&&hasCopy()){
+      if(!confirm('이전 원문을 지우고 새 영상 정보로 교체할까요?'))return say('mediaStatus','기존 원문을 유지했습니다.');
+      for(const k of ['spoken','subtitle','action','refCaption','question'])$(k).value='';
+     }
+     if(val('publicTitle')&&val('publicTitle')!==data.title&&!confirm('수정한 공개 정보를 다시 불러올까요?'))return say('mediaStatus','기존 입력을 유지했습니다.');
+     loadedUrl=p.url;loadedPlatform=p.platform;stale=false;
+     $('reelUrl').value=loadedUrl;updateLink();$('publicTitle').value=data.title;
+     say('titleLabel',p.platform==='youtube'?'유튜브 영상 제목':'틱톡 게시 문구');
+     toggle('publicInfo',true);toggle('fileRow',!media);toggle('switchCards',false);
+     $('reelText').open=true;updateNext();say('sourceNotice','');
+     say('mediaStatus',(p.platform==='youtube'?'제목':'게시 문구')+'만 불러왔습니다. 대사는 영상이나 자막 파일로 추가하세요.');
+     return;
+    }
     if(data.kind==='cards'){
      if(!Array.isArray(data.photos)||data.photos.length>20)reason('사진 수를 확인하세요.');
      if((media||hasPhotos()||['spoken','subtitle','action','slides','cardScenes','refCaption','question'].some(val))&&
@@ -255,7 +294,7 @@ function setupReferences({api,getClient,legacyBusy}){
      let ready=[],warning=data.warning;
      try{ready=await prepareAlbum(data.photos)}catch{warning='사진을 모두 읽지 못했습니다. 직접 선택하세요.'}
      source('cards',true,true);
-     photos=ready;paintCards();
+     loadedUrl=requested.url;photos=ready;paintCards();
      $('refCaption').value=data.caption||'';$('question').value='';updateNext();
      const note=ready.length?'카드뉴스 '+ready.length+'장을 불러왔습니다.':warning||'사진 파일을 선택하세요.';
      say('mediaStatus',note+(data.caption?' 공개 캡션을 입력했습니다.':' 캡션을 직접 입력하거나 캡처를 선택하세요.'));
@@ -265,17 +304,17 @@ function setupReferences({api,getClient,legacyBusy}){
     if(val('refCaption')&&!confirm('기존 캡션을 불러온 공개 캡션으로 교체할까요?')){
      say('mediaStatus','기존 캡션을 유지했습니다.');return;
     }
-    $('refCaption').value=data.caption;
+    loadedUrl=requested.url;$('refCaption').value=data.caption;
     toggle('fileRow',src!=='cards'&&!media);toggle('switchCards',src!=='cards');updateNext();
-    say('mediaStatus','공개 캡션만 불러왔습니다. 사진이나 영상 파일도 선택할 수 있습니다.');
+    $('reelText').open=true;say('mediaStatus','공개 캡션만 불러왔습니다. 사진이나 영상 파일도 선택할 수 있습니다.');
     return;
    }
    const blob=await res.blob();
    if(src==='cards'&&!source('link'))return say('mediaStatus','기존 카드뉴스를 유지했습니다.');
-   toggle('switchCards',false);await preview(blob);
+   toggle('switchCards',false);await preview(blob);if(media)loadedUrl=requested.url;
    toggle('fileRow',!media);updateNext();
   }catch(e){
-   $('reelText').open=true;toggle('fileRow',src!=='cards'&&!media);toggle('switchCards',src!=='cards');
+   $('reelText').open=true;toggle('fileRow',src!=='cards'&&!media);toggle('switchCards',src!=='cards'&&parseReferenceLink(val('reelUrl'))?.platform==='instagram');
    reason(e instanceof TypeError?'연결을 확인하고 다시 시도하세요.':e.message);
   }
  });
@@ -346,29 +385,42 @@ function setupReferences({api,getClient,legacyBusy}){
   });
  };
 
- function captionOnly(){
-  const keys=src==='cards'?['slides','cardScenes']:['spoken','subtitle','action'];
-  return !!val('refCaption')&&!keys.some(val);
- }
- function updateNext(){
-  say('refNext',captionOnly()?'캡션만으로 각색하기':'원문 확인하고 각색하기');
- }
  function sourceData(){
   const common={caption:val('refCaption'),signal:val('signal'),question:val('question')};
-  if(captionOnly())return {...common,kind:'caption'};
+  if(loadedPlatform&&val('publicTitle'))Object.assign(common,{platform:loadedPlatform,publicTitle:val('publicTitle')});
+  const keys=src==='cards'?['slides','cardScenes']:['spoken','subtitle','action'];
+  if(!keys.some(val)){
+   if(common.publicTitle)return {...common,kind:'metadata'};
+   if(common.caption)return {...common,kind:'caption'};
+  }
   if(src==='cards')return {...common,kind:'cards',slides:val('slides'),scenes:val('cardScenes')};
   return {...common,kind:'reel',spoken:val('spoken'),subtitle:val('subtitle'),action:val('action')};
  }
+ function infoLabel(r){
+  return r.caption?'게시 정보만':r.platform==='youtube'?'제목만':'게시 문구만';
+ }
+ function updateNext(){
+  const r=sourceData();
+  say('refNext',r.kind==='metadata'?infoLabel(r)+'으로 기획하기':r.kind==='caption'?'캡션만으로 각색하기':'원문 확인하고 각색하기');
+ }
+ function destination(){
+  return val('refFormat')==='cardnews'?'':val('refChannel')||loadedPlatform||'';
+ }
  function goSettings(revise){
   const r=sourceData();
-  const snippet=r.kind==='caption'?r.caption:r.slides||r.scenes||r.spoken||r.subtitle||r.action;
+  if(stale&&hasCopy()&&!confirm('새 링크와 입력한 원문이 다를 수 있습니다. 지금 보이는 원문으로 계속할까요?'))return;
+  stale=false;
+  const snippet=r.kind==='metadata'?r.publicTitle:r.kind==='caption'?r.caption:r.slides||r.scenes||r.spoken||r.subtitle||r.action;
   if(!snippet){
    if(src!=='cards')$('reelText').open=true;
    return say('sourceNotice',src==='cards'?'사진 문구·설명을 추출하거나 직접 입력하세요.':'대사를 추출하거나 대사·자막·동작 또는 게시물 캡션을 입력하세요.');
   }
   say('sourceNotice','');video.pause();
-  const label=src==='cards'?'카드뉴스':src==='link'&&!$('openOriginal').href.includes('/reel/')?'게시물':'릴스';
-  say('refSummary',(r.kind==='caption'?label+' 캡션만':src==='cards'?'카드뉴스':'릴스')+' · '+r.signal+' 기준\n'+snippet.slice(0,110)+(snippet.length>110?'…':''));
+  const label=src==='cards'?'카드뉴스':loadedPlatform?networks[loadedPlatform]:src==='text'?'직접 입력':
+   src==='file'?'영상 파일':$('openOriginal').href.includes('/reel/')?'릴스':'게시물';
+  const scope=r.kind==='metadata'?' '+infoLabel(r):r.kind==='caption'?' 캡션만':'';
+  say('refSummary',label+scope+' · '+r.signal+' 기준\n'+snippet.slice(0,110)+(snippet.length>110?'…':''));
+  $('refChannel').options[0].textContent=loadedPlatform?'자동 · '+channels[loadedPlatform]:'자동';
   toggle('reviseRow',revise);
   $('refChanges').value='';
   say('adaptScript',revise?'AI 수정안 만들기':'AI 기획 대본 만들기');
@@ -407,7 +459,7 @@ function setupReferences({api,getClient,legacyBusy}){
  function render(){
   const {plan,values,client,type,format}=current;
   for(const k of fields)$(k).value=values[k];
-  say('refLabel',client.name+' · '+type+' · '+(format==='cardnews'?'카드뉴스 8장':'릴스 '+current.seconds+'초'));
+  say('refLabel',client.name+' · '+type+' · '+(current.infoOnly?'공개 문구 기반 · 영상 미확인 · ':'')+(format==='cardnews'?'카드뉴스 8장':(channels[current.channel]||'숏폼')+' '+current.seconds+'초'));
   $('choices').replaceChildren(...plan.headlines.map((h,i)=>{
    const el=document.createElement('button');
    el.textContent=(i===plan.recommended?'추천 · ':'')+h.text+'\n공감 '+stars(h.empathy)+'   이기심 '+stars(h.benefit)+'   호기심 '+stars(h.curiosity)+'\n'+h.reason;
@@ -416,7 +468,7 @@ function setupReferences({api,getClient,legacyBusy}){
   }));
   markChoice();
   const a=plan.analysis;
-  $('observations').replaceChildren(...[['첫 장면',a.hook],['시청자 고민',a.need],['해결책이 등장하는 순간',a.transition],['전개 순서',a.rhythm],['새 대본의 타겟',plan.target],['연출 지시',plan.directions]].map(([label,content])=>{
+  $('observations').replaceChildren(...[[current.infoOnly?'참고한 공개 정보':'첫 장면',a.hook],['시청자 고민',a.need],['해결책이 등장하는 순간',a.transition],['전개 순서',a.rhythm],['새 대본의 타겟',plan.target],['연출 지시',plan.directions]].map(([label,content])=>{
    const p=document.createElement('p'),b=document.createElement('strong');b.textContent=label;p.append(b,'\n'+content);return p;
   }));
   showQuality('refQuality',plan.quality,current.edited);
@@ -431,7 +483,7 @@ function setupReferences({api,getClient,legacyBusy}){
   if(!val('refTopic'))reason('각색할 주제 또는 상품을 입력하세요.');
   if(!$('adaptOK').checked)reason('전송 전에 비용 동의를 확인하세요.');
   const b={reference:sourceData(),topic:val('refTopic'),target:val('refTarget'),tone:val('refTone'),facts:val('refFacts'),
-   route:val('refRoute'),presentation:val('refStyle'),format:val('refFormat'),duration:Number(val('refDuration')),goal:val('refGoal'),type:val('refType'),consent:true};
+   channel:destination(),route:val('refRoute'),presentation:val('refStyle'),format:val('refFormat'),duration:Number(val('refDuration')),goal:val('refGoal'),type:val('refType'),consent:true};
   if(!$('reviseRow').hidden){
    if(!val('refChanges'))reason('수정 요청을 입력하세요.');
    b.revision={request:val('refChanges'),head:val('refHead'),body:val('refBody'),cta:val('refCTA')};
@@ -442,7 +494,7 @@ function setupReferences({api,getClient,legacyBusy}){
   const cards=b.format==='cardnews';
   const values={refTitle:b.revision?val('refTitle'):b.topic.slice(0,200),refHead:plan.headlines[plan.recommended].text,
    refBody:plan.body.map((v,i)=>cards?(i+2)+'장 · '+v:v).join('\n\n'),refCTA:plan.cta,refPost:plan.caption};
-  current={id:crypto.randomUUID(),plan,values,client:{id:client.id,name:client.name},type:b.type,format:b.format,seconds:b.duration,saved:false};
+  current={id:crypto.randomUUID(),plan,values,client:{id:client.id,name:client.name},type:b.type,infoOnly:b.reference.kind==='metadata',channel:b.channel,format:b.format,seconds:b.duration,saved:false};
   render();
  });
  $('refRestore').onclick=()=>{
