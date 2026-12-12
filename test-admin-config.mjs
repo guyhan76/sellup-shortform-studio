@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {initialAdminCredentials} from './admin-config.mjs';
+const emailOK=s=>typeof s==='string'&&s.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+const passOK=s=>typeof s==='string'&&s.length>=12&&s.length<=200;
+const fixture={ADMIN_EMAIL:' admin@example.test ',ADMIN_PASSWORD:'x'.repeat(12)};
+const check=(env)=>initialAdminCredentials(env,emailOK,passOK);
+assert.equal(check(fixture).email,'admin@example.test');
+assert.equal(check(fixture).password,fixture.ADMIN_PASSWORD);
+assert.throws(()=>check({...fixture,ADMIN_EMAIL:''}),/ADMIN_BOOTSTRAP_EMAIL_MISSING/);
+assert.throws(()=>check({...fixture,ADMIN_EMAIL:'invalid'}),/ADMIN_BOOTSTRAP_EMAIL_INVALID/);
+assert.throws(()=>check({...fixture,ADMIN_PASSWORD:''}),/ADMIN_BOOTSTRAP_PASSWORD_MISSING/);
+assert.throws(()=>check({...fixture,ADMIN_PASSWORD:'x'.repeat(11)}),/ADMIN_BOOTSTRAP_PASSWORD_TOO_SHORT/);
+assert.throws(()=>check({...fixture,ADMIN_PASSWORD:'x'.repeat(201)}),/ADMIN_BOOTSTRAP_PASSWORD_TOO_LONG/);
+assert.equal(check({...fixture,ADMIN_PASSWORD:'x'.repeat(200)}).password.length,200);
+console.log('8 admin bootstrap diagnostic checks passed.');
