@@ -55,7 +55,7 @@ try{
   const page=await context.newPage();
   context.setDefaultTimeout(9000);
   const field=name=>page.locator('#modal-form [name="'+name+'"]');
-  const nav=key=>page.locator('[data-nav="'+key+'"]:visible').click();
+  const nav=key=>page.locator(':is(aside,.mobile-nav) [data-nav="'+key+'"]:visible').click();
   const fits=async (p,selector='html')=>p.locator(selector).evaluate(e=>e.scrollWidth<=e.clientWidth+1);
   await page.goto(base);
   await page.getByLabel('이메일').fill('admin@example.test');
