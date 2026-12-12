@@ -134,7 +134,11 @@ export function instructions(b){
   '출력 전에 첫 3초, 말할 수 있는 분량, 근거, 단일 CTA를 검수해 문제를 고친다. review에는 최종안의 구체적인 편집 포인트와 사람이 확인할 부분을 두 문장 이내로 쓴다.'
  ].filter(Boolean).join('\n');
 }
-export const aiEnabled=(env=process.env)=>env.STUDIO_AI_ENABLED==='1'&&!!env.STUDIO_AI_API_KEY&&!!env.STUDIO_AI_MODEL;
+// Never infer the billing target from a key or accept routing fields from a client.
+export const aiEnabled=(env=process.env)=>env.STUDIO_AI_ENABLED==='1'&&
+ !!env.STUDIO_AI_API_KEY?.trim()&&!!env.STUDIO_AI_MODEL?.trim()&&
+ /^org-[A-Za-z0-9_-]+$/.test(env.STUDIO_AI_ORGANIZATION_ID??'')&&
+ /^proj_[A-Za-z0-9_-]+$/.test(env.STUDIO_AI_PROJECT_ID??'');
 export async function generatePlan(b,mode,env=process.env,fetcher=fetch){
  if(mode==='rules')return rulePlan(b);
  if(mode!=='ai')fail('생성 방식을 확인하세요.');
@@ -142,13 +146,17 @@ export async function generatePlan(b,mode,env=process.env,fetcher=fetch){
  let response;
  try{
   response=await fetcher('https://api.openai.com/v1/responses',{
-   method:'POST',redirect:'error',headers:{Authorization:'Bearer '+env.STUDIO_AI_API_KEY,'Content-Type':'application/json'},
+   method:'POST',redirect:'error',headers:{
+    Authorization:'Bearer '+env.STUDIO_AI_API_KEY,'Content-Type':'application/json',
+    'OpenAI-Organization':env.STUDIO_AI_ORGANIZATION_ID,
+    'OpenAI-Project':env.STUDIO_AI_PROJECT_ID
+   },
    signal:AbortSignal.timeout(60000),
    body:JSON.stringify({model:env.STUDIO_AI_MODEL,store:false,max_output_tokens:b.format==='cardnews'?5500:3600,
     instructions:instructions(b),input:JSON.stringify(b),text:{format:{type:'json_schema',name:'studio_plan',strict:true,schema:planSchema}}})
   });
  }catch{fail('AI 요청이 지연되거나 중단됐습니다. 기존 초안은 유지했습니다.',502)}
- if([401,403].includes(response.status))fail('AI 연결 권한을 확인해 주세요. 강의 공식 초안은 계속 사용할 수 있습니다.',503);
+ if([401,403].includes(response.status))fail('관리센터 전용 키의 조직·프로젝트와 모델 권한을 확인해 주세요. 강의 공식 초안은 계속 사용할 수 있습니다.',503);
  if(response.status===429)fail('AI 사용 한도나 요청 빈도를 확인해 주세요.',429);
  if(!response.ok)fail('AI 생성 서비스에서 요청을 처리하지 못했습니다.',502);
  let plan;
