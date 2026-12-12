@@ -3,10 +3,10 @@ function setupReferences({api,getClient,legacyBusy}){
  const $=id=>document.getElementById(id);
  const val=id=>$(id).value.trim();
  const panel=$('reference'),video=$('preview');
- const inputs=['spoken','subtitle','action','slides','refCaption','question','refTopic','refFacts','refTarget','refTone','refChanges'];
+ const inputs=['spoken','subtitle','action','slides','cardScenes','refCaption','question','refTopic','refFacts','refTarget','refTone','refChanges'];
  const fields=['refTitle','refHead','refBody','refCTA','refPost'];
  const read=()=>Object.fromEntries(fields.map(k=>[k,val(k)]));
- let src='file',media=null,mediaURL='',busy=false,available=false,step=1,current=null,prior=null;
+ let src='link',media=null,mediaURL='',busy=false,available=false,step=1,current=null,prior=null;
  const toggle=(id,visible)=>{$(id).hidden=!visible};
  const say=(id,msg)=>{$(id).textContent=msg};
  const reason=(msg)=>{throw Error(msg)};
@@ -17,7 +17,7 @@ function setupReferences({api,getClient,legacyBusy}){
    const el=$('stages').children[i];
    if(n===i+1)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current');
   });
-  $('adaptOK').checked=$('extractOK').checked=false;
+  $('cardOK').checked=$('adaptOK').checked=$('extractOK').checked=false;
   if(n===2)say('adaptStatus',available?'':'AI를 사용할 수 없습니다. 직접 기획에서 무료 초안을 만들 수 있습니다.');
   if(!busy)panel.scrollIntoView({block:'start'});
  }
@@ -26,24 +26,134 @@ function setupReferences({api,getClient,legacyBusy}){
   toggle('reference',reference);toggle('legacyPlanner',!reference);
   $('refMode').setAttribute('aria-pressed',String(reference));
   $('basicMode').setAttribute('aria-pressed',String(!reference));
-  $('adaptOK').checked=$('extractOK').checked=false;
+  $('cardOK').checked=$('adaptOK').checked=$('extractOK').checked=false;
  }
  $('refMode').onclick=()=>selectMode(true);
  $('basicMode').onclick=()=>selectMode(false);
  function controls(){
-  for(const b of panel.querySelectorAll('button,input,select,textarea'))b.disabled=busy;
+  for(const b of panel.querySelectorAll('button,input,select,textarea'))b.disabled=busy||b.dataset.edge==='1';
   $('planClient').disabled=busy||legacyBusy();
   $('refSave').disabled=busy||!!current?.saved;
   $('adaptScript').disabled=busy||!available;
   $('extractReel').disabled=busy||!available;
+  $('extractCards').disabled=busy||!available||!hasPhotos();
   video.controls=!busy;
  }
  async function run(status,progress,fn){
   if(busy||legacyBusy())return;
   busy=true;controls();say(status,progress);
   try{await fn()}catch(e){say(status,e.message||'처리하지 못했습니다. 입력을 확인하세요.')}
-  finally{busy=false;controls();$('extractOK').checked=$('adaptOK').checked=false}
+  finally{busy=false;controls();$('cardOK').checked=$('extractOK').checked=$('adaptOK').checked=false}
  }
+ let photos=[],captionImage=null;
+ const hasPhotos=()=>!!photos.length||!!captionImage;
+ function paintCards(){
+  $('cardOK').checked=false;
+  toggle('cardTools',hasPhotos());toggle('captionProof',!!captionImage);toggle('clearCards',!!photos.length);
+  if(captionImage)$('captionPreview').src=captionImage;else $('captionPreview').removeAttribute('src');
+  const summary=[photos.length?'사진 '+photos.length+'장':'',captionImage?'캡션 캡처 1장':''].filter(Boolean).join(' · ');
+  say('cardCount',summary);
+  say('cardConsent',summary+'을 OpenAI로 전송하고 분석 비용이 발생하는 데 동의합니다. 요청 1건');
+  say('extractCards',photos.length?(captionImage?'문구·사진 설명·캡션 추출':'문구·사진 설명 추출'):'캡션 추출');
+  $('cardStrip').replaceChildren(...photos.map((url,i)=>{
+   const box=document.createElement('figure'),img=new Image(),label=document.createElement('figcaption'),actions=document.createElement('div');
+   img.loading='lazy';img.src=url;img.alt='카드뉴스 '+(i+1)+'장';
+   label.textContent=(i+1)+'장';actions.className='actions';
+   function button(text,name,offset){
+    const b=document.createElement('button');
+    b.textContent=text;b.setAttribute('aria-label',(i+1)+'장 '+name);
+    if(i+offset<0||i+offset>=photos.length)b.dataset.edge='1';
+    b.onclick=()=>{
+     if(busy||!replaceCopy())return;
+     if(offset===0)photos.splice(i,1);else [photos[i],photos[i+offset]]=[photos[i+offset],photos[i]];
+     paintCards();controls();say('cardStatus','');
+     $('cardStrip').children[Math.min(i+offset,photos.length-1)]?.scrollIntoView({inline:'nearest',block:'nearest'});
+    };
+    actions.append(b);
+   }
+   button('←','앞으로',-1);button('→','뒤로',1);button('빼기','빼기',0);
+   box.append(img,label,actions);return box;
+  }));
+ }
+ function resetCards(){
+  photos=[];captionImage=null;$('cardFiles').value=$('captionFile').value='';
+  paintCards();say('cardStatus','');
+ }
+ function replaceCopy(){
+  if((val('slides')||val('cardScenes'))&&!confirm('사진이나 순서를 바꾸면 장별 문구와 사진 설명이 초기화됩니다. 계속할까요?'))return false;
+  $('slides').value=$('cardScenes').value='';updateNext();
+  return true;
+ }
+ $('clearCards').onclick=()=>{
+  photos=[];paintCards();controls();say('cardStatus','사진을 비웠습니다. 입력한 원문은 유지됩니다.');
+ };
+ $('clearCaption').onclick=()=>{captionImage=null;paintCards();controls();say('cardStatus','캡션 캡처를 뺐습니다. 입력한 캡션은 유지됩니다.')};
+ async function preparePhoto(source,limit){
+  const img=new Image();
+  if(typeof source==='string'){
+   if(!/^data:image\/(jpeg|png|webp);base64,/i.test(source))reason('사진 형식을 확인하세요.');
+   img.src=source;
+  }else{
+   if(!/^image\/(jpeg|png|webp)$/.test(source.type)||!source.size||source.size>12*1024*1024)reason('12MB 이하 JPG, PNG, WebP 사진만 선택하세요.');
+   img.src=await new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('사진을 읽지 못했습니다.'));
+    reader.readAsDataURL(source);
+   });
+  }
+  try{await img.decode()}catch{reason('사진을 읽지 못했습니다. 파일을 확인하세요.')}
+  const w=img.naturalWidth,h=img.naturalHeight;
+  if(!w||!h||w*h>26000000)reason('해상도가 너무 높습니다. 크기를 줄여 주세요.');
+  // Re-encode locally to omit filenames, location metadata and original file bytes.
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+  for(const [side,quality] of [[1600,.9],[1440,.82],[1280,.76],[1080,.68]]){
+   const scale=Math.min(1,side/Math.max(w,h));
+   canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+   ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+   ctx.drawImage(img,0,0,canvas.width,canvas.height);
+   const jpg=canvas.toDataURL('image/jpeg',quality);
+   if(jpg.startsWith('data:image/jpeg;base64,')&&jpg.length<=limit*4/3){
+    canvas.width=canvas.height=1;return jpg;
+   }
+  }
+  reason('사진 용량을 줄인 뒤 다시 선택하세요.');
+ }
+ async function prepareAlbum(items){
+  const result=[];
+  for(const file of items)result.push(await preparePhoto(file,340000));
+  return result;
+ }
+ $('cardFiles').onchange=()=>{
+  const items=Array.from($('cardFiles').files);$('cardFiles').value='';
+  if(items.length)run('cardStatus','사진을 준비하고 있습니다…',async()=>{
+   if(items.length+photos.length>20)reason('카드뉴스 사진은 최대 20장까지 선택하세요.');
+   const ready=await prepareAlbum(items);
+   if(!replaceCopy())return say('cardStatus','기존 원문을 유지했습니다.');
+   photos.push(...ready);paintCards();say('cardStatus','사진 순서를 확인하세요.');
+  });
+ };
+ $('captionFile').onchange=()=>{
+  const image=$('captionFile').files[0];$('captionFile').value='';
+  if(image)run('cardStatus','캡션을 준비하고 있습니다…',async()=>{
+   captionImage=await preparePhoto(image,650000);paintCards();say('cardStatus','캡션 캡처를 확인하세요.');
+  });
+ };
+ $('extractCards').onclick=()=>{
+  if(!$('cardOK').checked||!hasPhotos())return say('cardStatus','사진과 비용 동의를 확인하세요.');
+  if(((photos.length&&(val('slides')||val('cardScenes')))||(captionImage&&val('refCaption')))&&
+    !confirm('선택한 자료에 해당하는 입력을 추출 결과로 교체할까요?')){$('cardOK').checked=false;return}
+  run('cardStatus','장별 원문을 읽고 있습니다…',async()=>{
+   const body={consent:true,photos:photos.map(url=>url.split(',')[1])};
+   if(captionImage)body.captionImage=captionImage.split(',')[1];
+   const result=await api('reference/cards',body);
+   if(result.count!==photos.length)reason('장수를 확인할 수 없습니다. 입력은 유지됩니다.');
+   if(photos.length){$('slides').value=result.slides;$('cardScenes').value=result.scenes}
+   if(captionImage&&result.caption)$('refCaption').value=result.caption;
+   say('cardStatus',captionImage&&!result.caption?'캡션을 읽지 못했습니다. 기존 캡션은 유지됩니다.':'추출 완료 · 원문과 사진 설명을 확인하세요.');
+   say('sourceNotice','');updateNext();
+  });
+ };
+
  function clearVideo(){
   video.pause();video.removeAttribute('src');video.load();
   if(mediaURL)URL.revokeObjectURL(mediaURL);
@@ -57,21 +167,26 @@ function setupReferences({api,getClient,legacyBusy}){
   for(const id of ['choices','observations','sourceNotice','refSaved','refReview','refSummary','refLabel','adaptStatus'])say(id,'');
   for(const d of panel.querySelectorAll('details'))d.open=false;
   current=prior=null;toggle('reviseRow',false);toggle('refRestore',false);
-  source('file',true);showStep(1);controls();
+  source('link',true);showStep(1);controls();
  }
- function source(kind,force=false){
-  if(!force&&src===kind)return;
-  if(!force&&(media||['spoken','action','subtitle','slides','refCaption','question','reelUrl'].some(val))&&
-    !confirm('참고 자료를 바꾸면 현재 영상과 레퍼런스 원문이 초기화됩니다. 계속할까요?'))return;
-  clearVideo();
-  for(const k of ['spoken','action','subtitle','slides','refCaption','question','reelUrl'])$(k).value='';
+ function source(kind,force=false,keepLink=false){
+  if(!force&&src===kind)return true;
+  const linked=keepLink||(src!=='file'&&kind!=='file');
+  const clear=['spoken','action','subtitle','slides','cardScenes',...(linked?[]:['refCaption','question','reelUrl'])];
+  if(!force&&(media||hasPhotos()||clear.some(val))&&
+    !confirm('참고 자료를 바꾸면 현재 사진·영상과 장별 원문이 초기화됩니다. 계속할까요?'))return false;
+  clearVideo();resetCards();
+  for(const k of clear)$(k).value='';
   $('reelText').open=false;src=kind;updateLink();updateNext();
   for(const b of panel.querySelectorAll('[data-source]'))b.setAttribute('aria-pressed',String(b.dataset.source===kind));
-  toggle('fileRow',kind==='file');toggle('linkRow',kind==='link');
-  toggle('reelInput',kind!=='cards');toggle('slidesRow',kind==='cards');
+  toggle('fileRow',kind==='file');toggle('linkRow',kind!=='file');toggle('switchCards',false);
+  toggle('reelInput',kind!=='cards');
+  for(const id of ['cardInput','slidesRow','scenesRow'])toggle(id,kind==='cards');
   $('refFormat').value=kind==='cards'?'cardnews':'shortform';
   toggle('durationRow',kind!=='cards');say('sourceNotice','');
+  return true;
  }
+ $('switchCards').onclick=()=>source('cards');
  for(const b of panel.querySelectorAll('[data-source]'))b.onclick=()=>source(b.dataset.source);
  $('refFormat').onchange=()=>toggle('durationRow',val('refFormat')==='shortform');
  $('removeReel').onclick=()=>{clearVideo();toggle('fileRow',true)};
@@ -88,8 +203,8 @@ function setupReferences({api,getClient,legacyBusy}){
  $('reelUrl').oninput=()=>{
   updateLink();
   if(media)clearVideo();
-  say('mediaStatus','');toggle('fileRow',false);
-  if(['refCaption','spoken','subtitle','action','question'].some(val))say('mediaStatus','기존 원문을 유지했습니다. 새 링크의 내용과 일치하는지 확인하세요.');
+  say('mediaStatus','');toggle('fileRow',false);toggle('switchCards',false);
+  if(hasPhotos()||['refCaption','spoken','subtitle','action','question','slides','cardScenes'].some(val))say('mediaStatus','기존 원문을 유지했습니다. 새 링크의 내용과 일치하는지 확인하세요.');
  };
  function eventOnce(event){
   return new Promise((resolve,reject)=>{
@@ -127,25 +242,40 @@ function setupReferences({api,getClient,legacyBusy}){
   const file=$('reelFile').files[0];
   if(file)run('mediaStatus','영상을 확인하고 있습니다…',()=>preview(file));
  };
- $('loadReel').onclick=()=>run('mediaStatus','공개 영상을 확인하고 있습니다…',async()=>{
+ $('loadReel').onclick=()=>run('mediaStatus','공개 게시물을 확인하고 있습니다…',async()=>{
   try{
-   const res=await fetch('/api/reference/link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:val('reelUrl'),allowCaption:true})});
+   const res=await fetch('/api/reference/link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:val('reelUrl'),allowCaption:true,allowCards:true})});
    if(!res.ok)reason((await res.json()).error);
    if(res.headers.get('content-type')?.includes('application/json')){
     const data=await res.json();
+    if(data.kind==='cards'){
+     if(!Array.isArray(data.photos)||data.photos.length>20)reason('사진 수를 확인하세요.');
+     if((media||hasPhotos()||['spoken','subtitle','action','slides','cardScenes','refCaption','question'].some(val))&&
+        !confirm('현재 자료와 입력한 원문을 새 카드뉴스로 바꿀까요?'))return say('mediaStatus','기존 원문을 유지했습니다.');
+     let ready=[],warning=data.warning;
+     try{ready=await prepareAlbum(data.photos)}catch{warning='사진을 모두 읽지 못했습니다. 직접 선택하세요.'}
+     source('cards',true,true);
+     photos=ready;paintCards();
+     $('refCaption').value=data.caption||'';$('question').value='';updateNext();
+     const note=ready.length?'카드뉴스 '+ready.length+'장을 불러왔습니다.':warning||'사진 파일을 선택하세요.';
+     say('mediaStatus',note+(data.caption?' 공개 캡션을 입력했습니다.':' 캡션을 직접 입력하거나 캡처를 선택하세요.'));
+     return;
+    }
     if(data.kind!=='caption'||!data.caption)reason('공개 캡션을 확인할 수 없습니다.');
     if(val('refCaption')&&!confirm('기존 캡션을 불러온 공개 캡션으로 교체할까요?')){
      say('mediaStatus','기존 캡션을 유지했습니다.');return;
     }
     $('refCaption').value=data.caption;
-    toggle('fileRow',!media);updateNext();
-    say('mediaStatus','공개 캡션만 불러왔습니다. 대사·자막을 추출하려면 영상을 선택하세요.');
+    toggle('fileRow',src!=='cards'&&!media);toggle('switchCards',src!=='cards');updateNext();
+    say('mediaStatus','공개 캡션만 불러왔습니다. 사진이나 영상 파일도 선택할 수 있습니다.');
     return;
    }
-   await preview(await res.blob());
+   const blob=await res.blob();
+   if(src==='cards'&&!source('link'))return say('mediaStatus','기존 카드뉴스를 유지했습니다.');
+   toggle('switchCards',false);await preview(blob);
    toggle('fileRow',!media);updateNext();
   }catch(e){
-   $('reelText').open=true;toggle('fileRow',!media);
+   $('reelText').open=true;toggle('fileRow',src!=='cards'&&!media);toggle('switchCards',src!=='cards');
    reason(e instanceof TypeError?'연결을 확인하고 다시 시도하세요.':e.message);
   }
  });
@@ -217,26 +347,28 @@ function setupReferences({api,getClient,legacyBusy}){
  };
 
  function captionOnly(){
-  return src!=='cards'&&val('refCaption')&&!['spoken','subtitle','action'].some(val);
+  const keys=src==='cards'?['slides','cardScenes']:['spoken','subtitle','action'];
+  return !!val('refCaption')&&!keys.some(val);
  }
  function updateNext(){
   say('refNext',captionOnly()?'캡션만으로 각색하기':'원문 확인하고 각색하기');
  }
  function sourceData(){
   const common={caption:val('refCaption'),signal:val('signal'),question:val('question')};
-  if(src==='cards')return {...common,kind:'cards',slides:val('slides')};
   if(captionOnly())return {...common,kind:'caption'};
+  if(src==='cards')return {...common,kind:'cards',slides:val('slides'),scenes:val('cardScenes')};
   return {...common,kind:'reel',spoken:val('spoken'),subtitle:val('subtitle'),action:val('action')};
  }
  function goSettings(revise){
   const r=sourceData();
-  const snippet=r.kind==='caption'?r.caption:r.slides||r.spoken||r.subtitle||r.action;
+  const snippet=r.kind==='caption'?r.caption:r.slides||r.scenes||r.spoken||r.subtitle||r.action;
   if(!snippet){
    if(src!=='cards')$('reelText').open=true;
-   return say('sourceNotice',src==='cards'?'사진 속 문구를 입력하세요.':'대사를 추출하거나 대사·자막·동작 또는 게시물 캡션을 입력하세요.');
+   return say('sourceNotice',src==='cards'?'사진 문구·설명을 추출하거나 직접 입력하세요.':'대사를 추출하거나 대사·자막·동작 또는 게시물 캡션을 입력하세요.');
   }
   say('sourceNotice','');video.pause();
-  say('refSummary',(src==='cards'?'카드뉴스':r.kind==='caption'?'릴스 캡션만':'릴스')+' · '+r.signal+' 기준\n'+snippet.slice(0,110)+(snippet.length>110?'…':''));
+  const label=src==='cards'?'카드뉴스':src==='link'&&!$('openOriginal').href.includes('/reel/')?'게시물':'릴스';
+  say('refSummary',(r.kind==='caption'?label+' 캡션만':src==='cards'?'카드뉴스':'릴스')+' · '+r.signal+' 기준\n'+snippet.slice(0,110)+(snippet.length>110?'…':''));
   toggle('reviseRow',revise);
   $('refChanges').value='';
   say('adaptScript',revise?'AI 수정안 만들기':'AI 기획 대본 만들기');
@@ -256,6 +388,7 @@ function setupReferences({api,getClient,legacyBusy}){
  };
  panel.oninput=e=>{
   if(step===1)updateNext();
+  if(e.target!==$('cardOK'))$('cardOK').checked=false;
   if(e.target!==$('adaptOK'))$('adaptOK').checked=false;
   if(e.target!==$('extractOK'))$('extractOK').checked=false;
   if(e.target===$('refHead'))markChoice();
@@ -332,6 +465,6 @@ function setupReferences({api,getClient,legacyBusy}){
  $('adaptPanel').append(back);back.onclick=()=>showStep(3);
  const back2=back.cloneNode(true);$('sourcePanel').append(back2);back2.onclick=()=>showStep(3);
  controls();
- return {reset:wipe,dirty:()=>!!media||!!current||!!val('reelUrl')||inputs.some(val),busy:()=>busy,
+ return {reset:wipe,dirty:()=>hasPhotos()||!!media||!!current||!!val('reelUrl')||inputs.some(val),busy:()=>busy,
   configure:ready=>{available=ready;controls()}};
 }

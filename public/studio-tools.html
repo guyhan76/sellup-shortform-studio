@@ -23,6 +23,7 @@
 #stages li{flex:1;padding-bottom:9px;border-bottom:2px solid #dfe2e7;text-align:center}
 #stages li[aria-current=step]{border-color:#ed741b;color:#15171a}
 #reference .panel{padding:clamp(16px,4vw,32px);border-radius:20px}
+#linkRow{margin-top:18px}
 #reference .panel>label,#reference .grid,#reference details,#reelInput,#reference details label,#previewBox .row{margin:18px 0}
 #reference h2{font-size:21px;letter-spacing:-.035em}
 .split h2{margin:0}
@@ -30,6 +31,20 @@
 #reference label{font-size:14px;gap:7px}
 #reference textarea{line-height:1.65}
 #reference .check input{flex:none;accent-color:#1c1e22}
+#cardInput{margin:16px 0}
+#cardInput .upload{padding:12px 14px}
+#cardInput .grid{margin:12px 0}
+#cardStrip{display:grid;grid-auto-flow:column;grid-auto-columns:132px;gap:10px;overflow-x:auto;padding:4px 0 10px;scroll-snap-type:x proximity}
+#cardStrip:empty{display:none}
+#cardStrip figure{margin:0;scroll-snap-align:start}
+#cardStrip img,#captionPreview{display:block;object-fit:contain;width:100%;height:160px;background:#f4f5f7;border-radius:10px}
+#cardStrip figcaption{font-weight:650;font-size:13px;margin:6px 0}
+#cardStrip .actions{display:flex;gap:3px}
+#cardStrip button{flex:1;padding:6px 2px;font-size:13px;min-height:38px}
+#cardStrip button:disabled{visibility:hidden}
+#cardTools .check{margin:10px 0}
+#captionProof:not([hidden]){display:flex;gap:10px;align-items:center;margin:10px 0}
+#captionPreview{width:90px;height:112px}
 #reference .upload{padding:18px;background:#f7f8fa;border:1px dashed #c9cdd3;border-radius:14px}
 #reference .upload input{border:0;background:transparent;padding:3px 0;font-weight:400}
 #reference input::file-selector-button{padding:10px 14px;border-radius:9px;background:white;border:1px solid #dce0e5;font:inherit;margin-right:10px}
@@ -61,18 +76,19 @@
  <section class="panel" id="sourcePanel">
   <h2>어떤 콘텐츠를 참고할까요?</h2>
   <div class="segments sources" aria-label="레퍼런스 종류">
-   <button data-source="file" aria-pressed="true">릴스 영상</button>
-   <button data-source="link" aria-pressed="false">릴스 링크</button>
+   <button data-source="link" aria-pressed="true">인스타 링크</button>
+   <button data-source="file" aria-pressed="false">릴스 영상</button>
    <button data-source="cards" aria-pressed="false">카드뉴스</button>
   </div>
-  <div id="reelInput">
-   <div id="linkRow" hidden>
-    <div class="row"><label>인스타그램 릴스 링크<input id="reelUrl" inputmode="url" type="url" placeholder="https://www.instagram.com/reel/…" maxlength="2048"></label>
-    <button id="loadReel">영상 불러오기</button></div>
+   <div id="linkRow">
+    <div class="row"><label>인스타그램 링크 · 릴스 또는 카드뉴스<input id="reelUrl" inputmode="url" type="url" placeholder="인스타그램에서 복사한 링크를 붙여넣으세요" maxlength="2048"></label>
+    <button id="loadReel">원본 불러오기</button></div>
     <a id="openOriginal" rel="noopener noreferrer" target="_blank" hidden>인스타그램에서 원본 보기 ↗</a>
    </div>
    <p id="mediaStatus" role="status"></p>
-   <div id="fileRow">
+   <button id="switchCards" hidden>카드뉴스 사진으로 계속하기</button>
+  <div id="reelInput">
+   <div id="fileRow" hidden>
     <label class="upload">영상 파일 선택<input id="reelFile" type="file" accept="video/mp4,video/quicktime,video/webm,.mov,.m4v"></label>
     <p class="muted">최대 3분 · 120MB · 사용 권한이 있는 영상만 선택하세요.</p>
    </div>
@@ -93,7 +109,23 @@
     <label>동작·장면 전환<textarea id="action" maxlength="3500" placeholder="예) 항목이 뜰 때마다 손으로 O 또는 X 표시"></textarea></label>
    </details>
   </div>
+  <section id="cardInput" hidden aria-label="카드뉴스 원본">
+   <div class="grid">
+    <label class="upload">카드뉴스 사진 · 최대 20장<input id="cardFiles" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>
+    <label class="upload">캡션 캡처 (선택)<input id="captionFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
+   </div>
+   <p class="muted">JPG · PNG · WebP / 장당 12MB 이내. 사용 권한이 있는 자료만 선택하고 댓글과 개인정보는 가려 주세요.</p>
+   <div id="cardTools" hidden>
+    <div class="split"><strong id="cardCount"></strong><button id="clearCards">사진 비우기</button></div>
+    <div id="cardStrip" aria-label="카드 순서"></div>
+    <div id="captionProof" hidden><img id="captionPreview" alt="캡션 캡처"><button id="clearCaption">캡션 캡처 빼기</button></div>
+    <label class="check"><input type="checkbox" id="cardOK"><span id="cardConsent"></span></label>
+    <button id="extractCards" class="primary">사진 문구·캡션 추출</button>
+   </div>
+   <p id="cardStatus" role="status"></p>
+  </section>
   <label id="slidesRow" hidden>사진 속 문구<textarea id="slides" rows="7" maxlength="9000" placeholder="첫 장부터 순서대로 입력하세요.&#10;1장 · 표지 문구&#10;2장 · 본문&#10;마지막 장 · 행동문구"></textarea></label>
+  <label id="scenesRow" hidden>사진 설명 (선택)<textarea id="cardScenes" maxlength="3500" rows="3" placeholder="사진에서 보이는 사물과 장면을 장별로 정리하세요."></textarea></label>
   <label>게시물 캡션 (선택)<textarea id="refCaption" maxlength="3000" rows="3" placeholder="게시물 아래에 적힌 글을 붙여넣으세요."></textarea></label>
   <div class="grid">
    <label>참고한 이유<select id="signal"><option>조회수</option><option>댓글</option><option>조회수와 댓글</option><option>기타</option></select></label>
