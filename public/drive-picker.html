@@ -1,1 +1,41 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Google Drive 연결 · Sellup Labs</title><style>body{font:15px system-ui,sans-serif;background:#f5f6f8;color:#171b24;margin:0}main{max-width:450px;margin:32px auto;padding:24px;background:white;border-radius:18px}h1{font-size:22px}button{padding:13px 18px;border:0;border-radius:9px;background:#17243a;color:white;font:inherit;cursor:pointer}button:disabled{opacity:.45}p{line-height:1.6;color:#555}#status{white-space:pre-wrap}</style></head><body><main><h1>Google Drive 연결</h1><p>Google 계정으로 승인한 파일 또는 폴더만 선택합니다. 고객 공유 권한은 Drive에서 직접 확인해 주세요.</p><button id="choose" disabled>Drive에서 선택</button><p id="status" role="status">연결 설정 확인 중…</p></main><script type="module" src="/drive-picker.js"></script></body></html>
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Google Drive 연결 · Sellup Labs</title>
+<link rel="icon" type="image/png" href="/brand/icon-192.png">
+<style>
+:root{color-scheme:light;font-family:-apple-system,BlinkMacSystemFont,'Noto Sans KR','Segoe UI',Arial,sans-serif;color:#191c21;background:#f6f7f9;--muted:#69717c;--line:#e7e9ed;--ink:#191c21;--orange:#e87522}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px}
+.card{width:100%;max-width:510px;background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:0 8px 32px rgba(25,28,33,.045);overflow:hidden}
+.brand-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 26px;border-bottom:1px solid var(--line)}
+.brand-logo{display:block;width:164px;max-width:65%;height:auto}button{font:inherit;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #9dbcf3;outline-offset:3px}
+.close{width:36px;height:36px;display:grid;place-items:center;border:0;background:#f5f6f8;color:#69717c;border-radius:10px;flex:none}.close:hover{background:#e9ebee;color:var(--ink)}
+.close svg,.small-icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.content{padding:28px 28px 24px}
+.eyebrow{display:flex;gap:8px;align-items:center;font-size:11px;letter-spacing:1.2px;font-weight:700;color:#7a818a;margin:0 0 16px}.eyebrow:before{content:'';width:6px;height:6px;background:var(--orange);border-radius:50%}
+.drive-mark{width:52px;height:52px;display:grid;place-items:center;border:1px solid var(--line);border-radius:15px;background:#fff;margin-bottom:18px}.drive-mark svg{width:30px;height:30px;display:block}
+h1{font-size:26px;line-height:1.25;letter-spacing:-1px;margin:0;font-weight:750}
+.description{font-size:14px;line-height:1.65;color:var(--muted);margin:9px 0 22px;overflow-wrap:anywhere}
+.state{display:flex;align-items:flex-start;gap:11px;min-height:70px;padding:14px;border:1px solid #e9ebee;background:#f7f8fa;border-radius:12px;margin-bottom:22px}
+.state-icon{width:9px;height:9px;background:#8c959f;border-radius:50%;margin-top:5px;flex:none}.state[data-state=ready] .state-icon,.state[data-state=success] .state-icon{background:#16836b}.state[data-state=error] .state-icon{background:#b5473d}
+.state[data-state=busy] .state-icon,.state[data-state=loading] .state-icon{width:12px;height:12px;background:none;border:2px solid #c9ced5;border-top-color:#191c21;animation:spin .8s linear infinite;margin-top:3px}
+.state-text{min-width:0}.state-title{display:block;font-size:12px;font-weight:700;line-height:1.4;margin:0 0 4px}#status{font-size:13px;line-height:1.5;margin:0;color:var(--muted);overflow-wrap:anywhere}.state[data-state=error] .state-title{color:#a6372e}
+.actions{display:grid;grid-template-columns:88px minmax(0,1fr);gap:9px}.actions button{min-height:48px;border-radius:11px;font-size:14px;font-weight:700;padding:10px 12px;display:flex;align-items:center;justify-content:center;gap:8px}
+.secondary{border:1px solid #dfe2e6;background:white;color:var(--ink)}.secondary:hover{background:#f7f8fa}
+.primary{border:1px solid var(--ink);background:var(--ink);color:white}.primary:not(:disabled):hover{background:#34383f;border-color:#34383f}.primary:disabled{background:#e9ebee;border-color:#e9ebee;color:#747c87;cursor:default}.primary:disabled svg{display:none}
+.footer{border-top:1px solid var(--line);padding:15px 28px;display:flex;align-items:flex-start;gap:9px;color:var(--muted);font-size:12px;line-height:1.5}.footer svg{width:15px;height:15px;margin-top:1px}
+@keyframes spin{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important}}
+@media(max-width:480px){body{padding:14px}.card{border-radius:16px}.brand-bar{padding:16px 18px}.brand-logo{width:148px}.content{padding:22px 18px 20px}h1{font-size:24px}.description{margin-bottom:18px}.footer{padding:13px 18px}.actions{grid-template-columns:74px minmax(0,1fr)}}
+</style></head><body>
+<main class="card" aria-labelledby="picker-title">
+<header class="brand-bar"><img class="brand-logo" src="/brand/sellup-logo.png" alt="Sellup Labs" width="164" height="40"><button class="close" id="close" type="button" aria-label="닫기" title="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></header>
+<section class="content">
+<p class="eyebrow">SHORTFORM STUDIO · 자료 연결</p>
+<div class="drive-mark" aria-hidden="true"><svg viewBox="0 0 48 48"><path fill="#34A853" d="M17 4h14L13 36H0z"/><path fill="#FBBC04" d="M31 4l17 32H35L17 4z"/><path fill="#4285F4" d="M13 36h35l-7 12H7L0 36z"/></svg></div>
+<h1 id="picker-title">Google Drive 연결</h1><p id="description" class="description">관리센터에 연결할 자료를 선택하세요.</p>
+<div class="state" id="state" data-state="loading" role="status" aria-live="polite" aria-atomic="true"><span class="state-icon" aria-hidden="true"></span><div class="state-text"><strong class="state-title" id="state-title">연결 확인 중</strong><p id="status">Google Drive 연결을 준비하고 있습니다.</p></div></div>
+<div class="actions"><button class="secondary" id="cancel" type="button">취소</button><button class="primary" id="choose" type="button" disabled><span id="choose-label">연결 준비 중</span><svg class="small-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button></div>
+</section>
+<footer class="footer"><svg class="small-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/></svg><span>선택한 자료만 연결합니다. 고객 공유 권한은 Drive에서 별도로 설정해 주세요.</span></footer>
+</main><script type="module" src="/drive-picker.js"></script></body></html>
