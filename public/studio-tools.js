@@ -44,6 +44,7 @@ $('copyBrand').addEventListener('click',()=>{
  if(!c)return;
  const keys=['target','tone','color'].filter(k=>c[k]);
  if(keys.some(k=>form.elements[k].value&&form.elements[k].value!==c[k])&&!confirm('입력한 타겟·말투·색상을 브랜드 가이드로 바꿀까요?'))return;
+ if(keys.some(k=>c[k].length>form.elements[k].maxLength)&&!confirm('긴 항목은 입력 한도까지만 불러옵니다. 계속할까요?'))return;
  for(const key of keys)form.elements[key].value=c[key].slice(0,form.elements[key].maxLength);
  consent.checked=false;
  $('brandReference').open=false;
@@ -110,6 +111,7 @@ form.addEventListener('submit',async e=>{
   const f=Object.fromEntries(new FormData(form));
   const client=state.clients.find(c=>c.id===f.clientId);
   if(!client)throw Error('관리센터에서 거래처를 먼저 등록하세요.');
+  if(f.clientId!==activeClient)throw Error('거래처를 다시 선택해 주세요.');
   f.consent=consent.checked;
   if(f.mode==='ai'&&draft&&$('rewrite').checked){
    const v=values();
@@ -126,7 +128,7 @@ form.addEventListener('submit',async e=>{
  finally{consent.checked=false;lock(false)}
 });
 $('savePlan').addEventListener('click',async()=>{
- if(!draft||draft.saved||working)return;
+ if(!draft||draft.saved||working||draft.clientId!==$('planClient').value)return;
  const v=values();lock(true);
  try{
   await api('contents',{id:draft.id,clientId:draft.clientId,title:v.draftTitle,type:draft.type,stage:'기획',shared:false,hook:v.draftHook,script:v.draftScript,caption:v.draftCaption});

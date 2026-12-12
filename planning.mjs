@@ -65,7 +65,7 @@ export function rulePlan(b){
   ['마지막 장면에 행동 한 가지만 남깁니다.','자막이 하단 버튼과 겹치지 않게 배치합니다.']
  ];
  const scenes=timing(b.duration).map((s,i)=>({
-  ...s,dialogue:[hook,recommended===0?'어디서부터 바꾸면 좋을까요?':b.problem,b.benefit+(b.evidence?'\n'+b.evidence:''),cta][i],
+  ...s,dialogue:[hook,recommended===0?(b.type==='노출형'?'필요한 부분만 바로 보여 드릴게요.':'결정하기 전에 이 장면을 보세요.'):b.problem,b.benefit+(b.evidence?'\n'+b.evidence:''),cta][i],
   subtitle:[hook,recommended===0?'':b.problem,b.benefit,b.goal][i],
   direction:shots[i][0],edit:shots[i][1]
  }));
@@ -104,7 +104,7 @@ export function validatePlan(p,b){
     !validList(p.cards,b.format==='cardnews'?8:0,c=>nonempty(c.title,300)&&nonempty(c.body,500)&&nonempty(c.direction,300))||
     !Array.isArray(p.warnings)||p.warnings.length>20||p.warnings.some(w=>!nonempty(w,500)))invalid();
  const scenes=p.scenes.map((s,i)=>({...s,...times[i]}));
- scenes[0].subtitle=p.headlines[p.recommended].text;
+ scenes[0].dialogue=scenes[0].subtitle=p.headlines[p.recommended].text;
  scenes[3].dialogue=p.cta;
  const copy=[...p.headlines.map(h=>h.text),...scenes.flatMap(s=>[s.dialogue,s.subtitle]),p.caption,...p.cards.flatMap(c=>[c.title,c.body])].join('\n');
  const facts=[b.topic,b.benefit,b.evidence,b.offer].join('\n').replace(/[ ,]/g,'');

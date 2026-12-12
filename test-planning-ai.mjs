@@ -24,7 +24,7 @@ const result=await generatePlan(request,'ai',env,async(url,init)=>{
  return {ok:true,json:async()=>({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(mock)}]}]})};
 });
 ok(calls===1&&result.mode==='ai'&&result.review===mock.review,'One request with in-response review');
-ok(result.scenes[0].subtitle===mock.headlines[1].text&&result.scenes[3].dialogue===result.cta,'Recommendation and CTA aligned');
+ok(result.scenes[0].dialogue===mock.headlines[1].text&&result.scenes[0].subtitle===mock.headlines[1].text&&result.scenes[3].dialogue===result.cta,'Recommendation and CTA aligned');
 for(const [key,patch] of Object.entries({
  duplicate:{headlines:Array(3).fill(mock.headlines[0])},missing:{review:''},editing:{scenes:mock.scenes.map(s=>({...s,edit:''}))},
  price:{caption:'지금 9,900원'},promise:{cta:'무조건 성공'},wrongFormat:{cards:[{}]}
