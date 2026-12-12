@@ -58,6 +58,12 @@ try{
   const nav=key=>page.locator(':is(aside,.mobile-nav) [data-nav="'+key+'"]:visible').click();
   const fits=async (p,selector='html')=>p.locator(selector).evaluate(e=>e.scrollWidth<=e.clientWidth+1);
   await page.goto(base);
+  const heading=page.getByRole('heading',{name:'숏폼광고대행 관리센터',exact:true});
+  await heading.waitFor();
+  for(const w of width===375?[320,360,375]:[width]){
+   await page.setViewportSize({width:w,height:812});
+   ok(await fits(page)&&await heading.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().height<=parseFloat(getComputedStyle(el).lineHeight)+1),w+' px project name on one line');
+  }
   await page.getByLabel('이메일').fill('admin@example.test');
   await page.getByLabel('비밀번호').fill(password);
   await page.getByRole('button',{name:'로그인'}).click();
@@ -192,9 +198,33 @@ try{
   await clientCard.locator('[data-action="access"]').click();
   await save(page);
   await customer.goto(base);
-  await customer.getByText('관리센터 로그인').waitFor();
+  await customer.getByText('숏폼광고대행 관리센터').waitFor();
   ok(await customer.locator('.portal-layout').count()===0,width+' px access revoked on active customer session');
   await customerContext.close();
+  await page.locator('[data-action="settings"]:visible').click();
+  await page.locator('[data-action="issue-recovery"]').click();
+  await field('currentPassword').fill(password);
+  await page.locator('#modal-form button[type=submit]').click();
+  const recovery=await page.locator('#recovery-output').innerText();
+  ok(await fits(page,'dialog')&&recovery.length===53,width+' px one-time code fits security dialog');
+  await page.getByText('보관 완료').click();
+  await page.locator('dialog').waitFor({state:'hidden'});
+  await page.locator('.panel [data-action="logout"]').click();
+  await page.locator('[data-action="recover-admin"]').click();
+  const temp=randomUUID();
+  await field('email').fill('admin@example.test');await field('code').fill(recovery);
+  await field('nextPassword').fill(temp);await field('confirmPassword').fill(temp);
+  await save(page);
+  await page.locator('#auth-form [name=email]').fill('admin@example.test');
+  await page.locator('#auth-form [name=password]').fill(temp);
+  await page.locator('#auth-form button').click();
+  await page.locator('[data-action="settings"]:visible').click();
+  await page.locator('[data-action="change-password"]').click();
+  await field('currentPassword').fill(temp);
+  await field('nextPassword').fill(password);await field('confirmPassword').fill(password);
+  await save(page);
+  await page.getByText('숏폼광고대행 관리센터').waitFor();
+  ok(await page.locator('#auth-form').isVisible(),width+' px recovery, login, password change and forced sign-out');
   assert.deepEqual(errors,[]);
   await context.close();
  }

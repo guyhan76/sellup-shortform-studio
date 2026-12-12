@@ -1,5 +1,6 @@
 // Disposable API test. No Google accounts, real customers, SNS or paid providers.
 import assert from 'node:assert/strict';
+import {issueRecovery,validRecovery} from './admin-recovery.mjs';
 import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -101,5 +102,37 @@ try{
  await request(admin,'access',{clientId:basic.id,active:false});
  await request(a,report,undefined,401);
  ok(!(await state(b)).contents.length,'Revoked session blocked and other client still isolated');
+ const fake=issueRecovery({id:'a',pwd:'salt:verifier'},5000);
+ ok(!fake.pwd.includes(fake.code)&&validRecovery({id:'a',pwd:fake.pwd},fake.code,5001)&&!validRecovery({id:'a',pwd:fake.pwd},fake.code,fake.expires)&&!validRecovery({id:'b',pwd:fake.pwd},fake.code,5001),'Recovery scoped to account and expires');
+ const current={currentPassword:password},newPassword=randomBytes(24).toString('hex');
+ const otherAdmin=await login(env.ADMIN_EMAIL);
+ await request(b,'issue-recovery',current,403);
+ await request(b,'change-password',{...current,nextPassword:newPassword},403);
+ await request(admin,'issue-recovery',{currentPassword:newPassword},403);
+ await request(admin,'change-password',{...current,nextPassword:'short'},400);
+ await request(admin,'change-password',{...current,nextPassword:password},400);
+ ok((await state(admin)).user.role==='admin','Current password and administrator role required');
+ const firstCode=(await request(admin,'issue-recovery',current)).data.code;
+ const secondCode=(await request(admin,'issue-recovery',current)).data.code;
+ const reset={email:env.ADMIN_EMAIL,nextPassword:newPassword,code:secondCode};
+ await request('','recover-admin',{...reset,code:firstCode},403);
+ await request('','recover-admin',{...reset,email:'b@example.test'},403);
+ ok(firstCode!==secondCode&&!JSON.stringify(await state(admin)).includes(secondCode),'Reissue supersedes old code and keeps it out of state');
+ await request(admin,'change-password',{...current,nextPassword:newPassword});
+ await request(admin,'state',undefined,401);await request(otherAdmin,'state',undefined,401);
+ await request('','login',{email:env.ADMIN_EMAIL,password},401);
+ await request('','recover-admin',reset,403);
+ ok((await state(b)).user.role==='client','Change invalidates all admin sessions and old recovery codes only');
+ const next=(await request('','login',{email:env.ADMIN_EMAIL,password:newPassword})).cookie;
+ const code=(await request(next,'issue-recovery',{currentPassword:newPassword})).data.code;
+ await stop();await start();
+ const recover={email:env.ADMIN_EMAIL,code,nextPassword:randomBytes(24).toString('hex')};
+ const resultReset=await request('','recover-admin',recover);
+ await request(next,'state',undefined,401);
+ await request('','recover-admin',recover,403);
+ await request('','login',{email:env.ADMIN_EMAIL,password:newPassword},401);
+ const signedIn=await request('','login',{email:env.ADMIN_EMAIL,password:recover.nextPassword});
+ ok(!resultReset.cookie?.split('=')[1]&&!!signedIn.cookie,'Offline code survives restart, single use, requires fresh login');
+ await request(signedIn.cookie,'issue-recovery',{currentPassword:recover.nextPassword});
  console.log(n+' full workflow checks passed.');
 }finally{await stop();rmSync(dir,{recursive:true,force:true})}

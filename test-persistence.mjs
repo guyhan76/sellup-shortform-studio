@@ -27,6 +27,7 @@ try{
  const inv=await call('invite','POST',{clientId:'a'},ac),token=inv.body.url.split('=')[1];const bInv=await call('invite','POST',{clientId:'b'},ac),bToken=bInv.body.url.split('=')[1];
  const c=await call('accept','POST',{email:'a@example.test',password:clientPwd,token});assert.equal(c.status,200);
  x=await call('review','POST',{id:'content-a',reviewVersion:(await call('state','GET',undefined,c.cookie)).body.contents[0].reviewVersion,decision:'changes',feedback:'Please revise'},c.cookie);assert.equal(x.status,200);
+ const recovery=(await call('issue-recovery','POST',{currentPassword:pwd},ac)).body.code;assert.ok(recovery);
  x=run('db-maintenance.mjs','backup',db,snap);ok(x.status===0,'Verified online backup while server is running');
  x=run('db-maintenance.mjs','backup',db,snap);ok(x.status===1,'Existing backup cannot be overwritten');
  await stop();await start(db);
@@ -37,6 +38,7 @@ try{
  x=run('db-maintenance.mjs','restore',snap,db);ok(x.status===1,'Restore refuses to overwrite live database');
  x=run('db-maintenance.mjs','restore',snap,restored);ok(x.status===0,'Restore into new database succeeds');
  await start(restored);
+ x=await call('recover-admin','POST',{email:'admin@example.test',code:recovery,nextPassword:clientPwd});ok(x.status===403,'Restoring a snapshot cannot revive a recovery code');
  x=await call('state','GET',undefined,ac);ok(x.status===401,'Old administrator session is invalid after restore');
  x=await call('state','GET',undefined,c.cookie);ok(x.status===401,'Old customer session is invalid after restore');
  x=await call('login','POST',{email:'a@example.test',password:clientPwd});ok(x.status===401,'Older backup cannot resurrect revoked customer access');
