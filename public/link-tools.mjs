@@ -1,0 +1,59 @@
+// Pure helpers shared by the admin UI and Node. Return only canonical public paths.
+export const networks={instagram:'인스타그램',youtube:'유튜브',tiktok:'틱톡'};
+export function parseReferenceLink(raw){
+ if(typeof raw!=='string'||raw.length>2048||!/^https:\/\//i.test(raw.trim())||/[\\\r\n\t]/.test(raw))return null;
+ let u;
+ try{u=new URL(raw.trim())}catch{return null}
+ if(u.protocol!=='https:'||u.port||u.username||u.password)return null;
+ const host=u.hostname,path=u.pathname;
+ if(['instagram.com','www.instagram.com','m.instagram.com'].includes(host)){
+  const m=path.match(/^\/(?:[\w.]+\/)?(reel|reels|p)\/([a-zA-Z0-9_-]{4,80})\/?$/);
+  return m?{platform:'instagram',url:'https://www.instagram.com/'+(m[1]==='p'?'p':'reel')+'/'+m[2]+'/'}:null;
+ }
+ if(['www.youtube.com','youtube.com','m.youtube.com','youtu.be'].includes(host)){
+  const id=host==='youtu.be'?path.match(/^\/([\w-]{11})\/?$/)?.[1]:
+   path==='/watch'&&u.searchParams.getAll('v').length===1?u.searchParams.get('v'):path.match(/^\/shorts\/([\w-]{11})\/?$/)?.[1];
+  if(!id||!/^[\w-]{11}$/.test(id))return null;
+  return {platform:'youtube',id,url:'https://www.youtube.com/'+(path.startsWith('/shorts/')?'shorts/':'watch?v=')+id};
+ }
+ if(['www.tiktok.com','tiktok.com','m.tiktok.com'].includes(host)){
+  const m=path.match(/^\/@([A-Za-z0-9_.]{1,40})\/video\/(\d{10,22})\/?$/);
+  if(m)return {platform:'tiktok',url:'https://www.tiktok.com/@'+m[1]+'/video/'+m[2]};
+  const code=path.match(/^\/t\/([a-zA-Z0-9_-]{5,40})\/?$/)?.[1];
+  if(code)return {platform:'tiktok',short:true,url:'https://www.tiktok.com/t/'+code+'/'};
+ }
+ if(['vm.tiktok.com','vt.tiktok.com'].includes(host)&&/^\/[a-zA-Z0-9_-]{5,40}\/?$/.test(path))
+  return {platform:'tiktok',short:true,url:'https://'+host+path.replace(/\/?$/,'/')};
+ return null;
+}
+
+// Only parse local plain text. Never execute subtitles or fetch linked resources.
+export function transcriptText(raw,format){
+ if(!['txt','srt','vtt'].includes(format))throw Error('SRT, VTT, TXT 파일을 선택하세요.');
+ if(/[\u0000\uFFFD]/.test(raw))throw Error('UTF-8로 저장한 자막 파일을 선택하세요.');
+ const text=raw.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').trim();
+ const timing=/^(?:\d{1,3}:)?[0-5]?\d:[0-5]\d[.,]\d{3}\s+-->\s+(?:\d{1,3}:)?[0-5]?\d:[0-5]\d[.,]\d{3}(?:\s+.*)?$/;
+ let result=text;
+ if(format!=='txt'){
+  const out=[];
+  for(const block of text.split(/\n[ \t]*\n+/)){
+   const lines=block.split('\n').map(s=>s.trim());
+   if(/^(?:NOTE|STYLE|REGION)(?:\s|$)/.test(lines[0]))continue;
+   const start=lines.findIndex(line=>timing.test(line));
+   if(start<0)continue;
+   const words=lines.slice(start+1).map(line=>line.replace(/<[^<>\n]{1,200}>/g,'')
+    .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&').replace(/&nbsp;/g,' ').trim()).filter(Boolean);
+   if(format==='vtt'&&words.length>1&&out.at(-1)===words[0])words.shift();
+   out.push(...words);
+  }
+  result=out.join('\n');
+ }
+ if(!result)throw Error('읽을 수 있는 문장이 없습니다. 파일을 확인하세요.');
+ if(result.length>9000)throw Error('원문이 9,000자를 넘습니다. 필요한 구간만 선택하세요.');
+ return result;
+}
+
+// Opt-in cleanup for timestamped transcripts pasted from the original page.
+export function stripTimestamps(raw){
+ return raw.split(/\r?\n/).map(s=>s.replace(/^\s*(?:\d{1,2}:)?\d{1,2}:[0-5]\d(?:\s+|$)/,'')).filter(s=>s.trim()).join('\n');
+}

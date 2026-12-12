@@ -1,13 +1,11 @@
-// Only public Instagram permalink documents and their Instagram-hosted media.
+// Public Instagram media, or publisher metadata for YouTube and TikTok.
+import {parseReferenceLink,networks} from './public/link-tools.mjs';
 const stop=(message,status=422)=>{throw Object.assign(new Error(message),{status})};
 const fallback='공개 영상을 불러올 수 없습니다. 사용 권한이 있는 영상 파일을 올리거나 원문을 직접 입력하세요.';
 export function permalink(raw){
- let u;
- try{if(typeof raw!=='string'||raw.length>2048)throw Error();u=new URL(raw.trim())}catch{stop('인스타그램 게시물 링크를 확인하세요.',400)}
- const match=u.pathname.match(/^\/(?:[\w.]+\/)?(reel|reels|p)\/([a-zA-Z0-9_-]{4,80})\/?$/);
- if(u.protocol!=='https:'||u.port||u.username||u.password||!['instagram.com','www.instagram.com','m.instagram.com'].includes(u.hostname)||!match)
-  stop('인스타그램에서 게시물의 링크 복사를 이용해 주세요.',400);
- return 'https://www.instagram.com/'+(match[1]==='p'?'p':'reel')+'/'+match[2]+'/';
+ const parsed=parseReferenceLink(raw);
+ if(parsed?.platform!=='instagram')stop('인스타그램 게시물 링크를 확인하세요.',400);
+ return parsed.url;
 }
 function allowedMedia(raw){
  if(typeof raw!=='string'||raw.length>10000)return;
@@ -125,8 +123,50 @@ async function limited(res,max){
  }
  return Buffer.concat(chunks,n);
 }
+// Only the two fixed oEmbed services can provide new-platform metadata.
+// Resolve TikTok app share links one hop at a time, never trusting another host.
+async function publicInfo(parsed,fetcher){
+ const settings={credentials:'omit',signal:AbortSignal.timeout(12000)};
+ const name=networks[parsed.platform];
+ try{
+  const seen=new Set();
+  while(parsed.short){
+   if(seen.size>=3||seen.has(parsed.url))throw Error();
+   seen.add(parsed.url);
+   const res=await fetcher(parsed.url,{...settings,redirect:'manual',headers:{Accept:'text/html'}});
+   const location=res.headers.get('location');
+   await res.body?.cancel();
+   if(![301,302,303,307,308].includes(res.status)||!location||location.length>4096)throw Error();
+   const next=parseReferenceLink(new URL(location,parsed.url).href.split(/[?#]/)[0]);
+   if(next?.platform!=='tiktok')throw Error();
+   parsed=next;
+  }
+  const yt=parsed.platform==='youtube';
+  const endpoint=yt?'https://www.youtube.com/oembed':'https://www.tiktok.com/oembed';
+  const target=yt?'https://www.youtube.com/watch?v='+parsed.id:parsed.url;
+  const response=await fetcher(endpoint+'?url='+encodeURIComponent(target)+(yt?'&format=json':''),
+   {...settings,redirect:'error',headers:{Accept:'application/json'}});
+  if(!response.ok||!/^application\/json\b/i.test(response.headers.get('content-type')||'')||
+     Number(response.headers.get('content-length'))>65536){await response.body?.cancel();throw Error()}
+  const info=JSON.parse((await limited(response,65536)).toString('utf8'));
+  if(info?.type!=='video'||info.provider_name?.toLowerCase()!==parsed.platform)throw Error();
+  if(!yt&&info.embed_product_id!=null&&String(info.embed_product_id)!==parsed.url.split('/').at(-1))throw Error();
+  if(!yt&&info.embed_product_id&&(info.title==null||info.title===''))
+   return {kind:'link',platform:parsed.platform,url:parsed.url};
+  if(typeof info.title!=='string')throw Error();
+  // Never forward HTML, scripts, account links or a media URL from the provider.
+  const title=info.title.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim();
+  if(!title||title.length>3000)throw Error();
+  return {kind:'metadata',platform:parsed.platform,url:parsed.url,title};
+ }catch{
+  stop(name+' 공개 정보를 가져오지 못했습니다. '+(parsed.short?'원본 영상 주소를 붙여넣거나 ':'')+'영상이나 자막 파일을 선택하세요.');
+ }
+}
 export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards=false}={}){
- const page=permalink(raw);
+ const parsed=parseReferenceLink(raw);
+ if(!parsed)stop('인스타그램·유튜브·틱톡의 영상 또는 게시물 주소를 확인하세요.',400);
+ if(parsed.platform!=='instagram')return publicInfo(parsed,fetcher);
+ const page=parsed.url;
  const settings={redirect:'error',credentials:'omit',signal:AbortSignal.timeout(24000)};
  let caption='',stage='page';
  try{

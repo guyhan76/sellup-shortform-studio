@@ -138,7 +138,7 @@ const driveConfig=()=>{
  return enabled?{enabled,clientId,apiKey,appId}:{enabled:false};
 };
 let mediaBusy=false;
-const studioAssets=new Map([['/reference.js',['public/reference.js','text/javascript; charset=utf-8']],['/studio-tools',['public/studio-tools.html','text/html; charset=utf-8']],['/studio-tools.js',['public/studio-tools.js','text/javascript; charset=utf-8']]]);
+const studioAssets=new Map([['/link-tools.mjs',['public/link-tools.mjs','text/javascript; charset=utf-8']],['/reference.js',['public/reference.js','text/javascript; charset=utf-8']],['/studio-tools',['public/studio-tools.html','text/html; charset=utf-8']],['/studio-tools.js',['public/studio-tools.js','text/javascript; charset=utf-8']]]);
 const pickerAssets=new Map([['/drive-picker', ['public/drive-picker.html','text/html; charset=utf-8']],['/drive-picker.js',['public/drive-picker.js','text/javascript; charset=utf-8']],['/drive-selection.mjs',['public/drive-selection.mjs','text/javascript; charset=utf-8']],['/drive-links.mjs',['drive-links.mjs','text/javascript; charset=utf-8']]]);
 const scriptHash=createHash('sha256').update(html.toString().split('<script>')[1].split('</script>')[0]).digest('base64');
 const server=http.createServer(async(req,res)=>{

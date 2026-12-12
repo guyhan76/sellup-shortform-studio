@@ -1,3 +1,4 @@
+import {parseReferenceLink,transcriptText,stripTimestamps} from './public/link-tools.mjs';
 import assert from 'node:assert/strict';
 import {fetchReel,permalink} from './reel-source.mjs';
 import {adapt,extract,extractCards,referenceBrief} from './reference.mjs';
@@ -176,4 +177,62 @@ const early=await review({headlines:dialogue.headlines.map(h=>({...h,text:h.text
 ok(['22자','마지막 친구','본문의 전환 요청'].every(word=>early.some(s=>s.includes(word))),'Long title, repeated call and question without reaction all flagged');
 const onlySubtitle=await review({body:['[자막] 신청하면 맞는 컵을 안내합니다.','[친구] 왜요?','[진행자] 손잡이를 접어 봐.','[친구] 이걸 쓸래.'],cta:'상담 신청란에 가방 폭을 남겨주세요.',caption:'상담 신청란에 가방 폭을 남겨주세요.',design:{...design,path:'상담 신청란',item:'가방 폭',reward:'맞는 컵'}},consultation);
 ok(['받을 정보','30초'].every(word=>onlySubtitle.some(s=>s.includes(word))),'A subtitle is neither spoken time nor a spoken consultation benefit');
+const videoId='Ab1_2-34567',shorts='https://www.youtube.com/shorts/'+videoId;
+const tik='https://www.tiktok.com/@example.creator/video/7123456789012345678';
+const ytWatch='https://www.youtube.com/watch?v='+videoId;
+const provider=name=>Response.json({type:'video',provider_name:name,title:'  예시 제목\n 두 줄 ',author_name:'ignored',html:'<script>ignored()</script>'});
+ok(parseReferenceLink(shorts+'?si=ignored#more').url===shorts&&parseReferenceLink('https://youtu.be/'+videoId+'?t=4').url===ytWatch,'Normalize Shorts, short shares and remove tracking');
+ok(parseReferenceLink(ytWatch.replace('www.','m.')+'&list=ignored').url===ytWatch&&parseReferenceLink(tik+'?lang=ko').url===tik,'Mobile YouTube watch and TikTok video paths');
+for(const raw of [shorts+'zz','https://www.youtube.com/feed',ytWatch+'&v=bad',shorts.replace('youtube.com','youtube.com.example.test'),tik.replace('https:','http:'),tik.replace('www.','test@www.'),tik.replace('.com/','.com:1234/'),'https://vt.tiktok.com/','https://www.tiktok.com/@creator','https://example.test/shorts/'+videoId]){
+ let calls=0;
+ await assert.rejects(fetchReel(raw,async()=>{calls++}),e=>e.status===400);
+ assert.equal(calls,0);
+}
+ok(true,'Unsupported platform paths fail locally');
+const yt=await fetchReel(shorts+'?si=tracker',async(url,options)=>{
+ const u=new URL(url);assert.equal(u.origin+u.pathname,'https://www.youtube.com/oembed');assert.equal(u.searchParams.get('url'),ytWatch);
+ assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');assert.ok(!JSON.stringify(options.headers).includes('Authorization'));return provider('YouTube');
+});
+assert.deepEqual(yt,{kind:'metadata',platform:'youtube',url:shorts,title:'예시 제목 두 줄'});
+ok(true,'Only public YouTube title, never media or HTML');
+const shared='https://vt.tiktok.com/AbC1234/';
+const jump=location=>new Response(null,{status:302,headers:{location}});
+const tk=await fetchReel(shared+'?x=tracking',async(url,opts)=>{
+ if(url===shared){assert.equal(opts.redirect,'manual');return jump(tik+'?share=ignored')}
+ const u=new URL(url);assert.equal(u.origin+u.pathname,'https://www.tiktok.com/oembed');assert.equal(u.searchParams.get('url'),tik);return provider('TikTok');
+});
+ok(tk.platform==='tiktok'&&tk.url===tik&&tk.kind==='metadata'&&!tk.spoken&&!tk.html,'Resolve TikTok share to canonical post without forwarding markup');
+ok(parseReferenceLink('https://vm.tiktok.com/Z1234567').short&&parseReferenceLink('https://www.tiktok.com/t/Z1234567/').short,'Recognize TikTok mobile share paths');
+for(const invalid of ['https://other.example/video',ytWatch,tik.replace('https:','http:'),shared]){
+ let hops=0;await assert.rejects(fetchReel(shared,async()=>{hops++;return jump(invalid)}),e=>e.status===422);assert.equal(hops,1);
+}
+ok(true,'TikTok share cannot leave permitted paths or follow a loop');
+for(const response of [doc('Login'),Response.json({type:'video',provider_name:'TikTok',title:'other'}),Response.json({type:'video',provider_name:'YouTube',title:' '}),Response.json({title:'a'.repeat(70000)}),new Response('private',{status:403})]){
+ await assert.rejects(fetchReel(shorts,async()=>response),e=>e.status===422&&!e.message.includes('private'));
+}
+ok(true,'Inaccessible or mismatched metadata offers local fallback');
+ok(transcriptText('\uFEFF1\r\n00:00:00,001 --> 00:00:01,000\r\n<i>한 줄</i>\r\n\r\n2\r\n00:00:02,000 --> 00:00:03,000\r\n둘째','srt')==='한 줄\n둘째','SRT sequence numbers and timestamps removed');
+ok(transcriptText('WEBVTT\n\nNOTE sample\n\n00:00.100 --> 00:02.300 align:start\n안녕\n\n00:02.300 --> 00:03.000\n안녕\n친구 &amp; 나','vtt')==='안녕\n친구 & 나','VTT notes, rolling cue and formatting handled');
+ok(transcriptText('1\n2가지 방법','txt')==='1\n2가지 방법','Plain copy preserves numbers');
+for(const args of [['','txt'],['hello','vtt'],['a'.repeat(9001),'txt'],['bad\u0000','srt'],['x','html']])assert.throws(()=>transcriptText(...args));
+ok(true,'Invalid transcripts cannot replace existing text');
+const titleRef={kind:'metadata',signal:'조회수',platform:'youtube',publicTitle:'소개 영상',url:shorts,spoken:'not transcribed'};
+const titleBrief=referenceBrief({...input,reference:titleRef,channel:'tiktok'});
+ok(!titleBrief.reference.spoken&&!titleBrief.reference.url&&titleBrief.channel==='tiktok','Title is separate from destination and unobserved media');
+const titleDraft=await adapt({...input,reference:titleRef,channel:'youtube'},env,async(url,opts)=>{
+ const j=JSON.parse(opts.body);
+ assert.ok(j.instructions.includes('유튜브 쇼츠')&&j.instructions.includes('영상은 미확인')&&!j.input.includes(videoId)&&!j.input.includes('not transcribed'));
+ return complete(result);
+});
+ok(titleDraft.analysis.rhythm==='원본 영상 미확인'&&titleDraft.analysis.transition==='원본 영상 미확인','A title never implies verified footage or pacing');
+for(const patch of [{reference:{...titleRef,platform:'unknown'}},{reference:{...titleRef,publicTitle:''}},{channel:'unknown'}])assert.throws(()=>referenceBrief({...input,...patch}));
+ok(true,'Require known platforms and nonempty title');
+const mixed=referenceBrief({...input,reference:{...titleRef,kind:'reel',spoken:'사용자 대사'}});
+ok(mixed.reference.spoken==='사용자 대사'&&mixed.reference.publicTitle==='소개 영상'&&!mixed.reference.url,'User transcript remains distinct from metadata');
+const embed=id=>Response.json({type:'video',provider_name:'TikTok',embed_product_id:id,html:'ignored'});
+assert.deepEqual(await fetchReel(tik,async()=>embed('7123456789012345678')),{kind:'link',platform:'tiktok',url:tik});
+ok(true,'TikTok embed-only response verifies link without fake post copy');
+await assert.rejects(fetchReel(tik,async()=>embed('7000000000000000000')),e=>e.status===422);
+ok(true,'TikTok embed id mismatch rejected');
+ok(stripTimestamps('0:00\n첫 줄\n00:03 다음 줄\n약속은 09:30\n1:02:03 끝')==='첫 줄\n다음 줄\n약속은 09:30\n끝','Optional pasted transcript cleanup preserves times in dialogue');
 console.log(n+' reference checks passed.');
