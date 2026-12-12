@@ -113,6 +113,8 @@ try{
   await page.locator('#insight').filter({hasText:/등록된 성과|콘텐츠·플랫폼/}).waitFor();
   ok(await fits(page),width+' px report opens directly or from mobile tabs');
   await page.locator('#planTab').click();
+  ok(await page.locator('#reference').isVisible()&&await fits(page),width+' px reference-first studio');
+  await page.locator('#basicMode').click();
   await page.locator('#brandReference summary').click();
   ok((await page.locator('#brandGuide').innerText()).includes('차분한 설명'),width+' px private brand reference available');
   const clientName='예시 '+width,title='예시 영상 '+width;
@@ -150,6 +152,7 @@ try{
    return route.fulfill({json:{...plan,mode:'ai',speechGuide:speechGuide(30),concept:'예시',review:'모의 검토 '+requests.length}});
   });
   await aiPage.goto(base+'/?next=plan');
+  await aiPage.locator('#basicMode').click();
   await aiPage.locator('#mode').selectOption('ai');
   for(const [key,value] of Object.entries({topic:title,problem:'어떤 손잡이가 편한가요?',benefit:'손에 맞게 선택'})){
    await aiPage.locator('#planForm [name="'+key+'"]').fill(value);
@@ -180,6 +183,79 @@ try{
   await aiPage.locator('#restorePlan').click();
   ok(await draft.inputValue()==='직접 편집한 원고'&&await fits(aiPage)&&requests.length===3,width+' px restore last draft without another request');
   await aiPage.close();
+  const ref=await context.newPage();
+  const fixture={analysis:{hook:'상황부터 시작',need:'공간',transition:'고민을 보여준 뒤 소개',rhythm:'한 컷씩'},target:'출근하는 사람',headlines:['바쁜 아침','가방이 꽉 찼나요?','손잡이부터 접어 보세요'].map(text=>({text,empathy:4,benefit:5,curiosity:3,reason:'사용 장면'})),recommended:1,body:['가방이 작을 때','손잡이를 접으면 돼요.'],cta:'저장해요.',caption:'접는 방법을 저장해요.',directions:'정면 촬영',review:'손잡이 확인'};
+  let sourcePayload,savePayload,reads=0;
+  const el=id=>ref.locator('#'+id);
+  await ref.route('**/api/planning-config',r=>r.fulfill({json:{ai:true}}));
+  await ref.route('**/api/reference/plan',r=>{
+   sourcePayload=r.request().postDataJSON();
+   return r.fulfill({json:sourcePayload.format==='cardnews'?{...fixture,body:['월','화','수','목','금','토']}:fixture});
+  });
+  await ref.route('**/api/contents',r=>{savePayload=r.request().postDataJSON();return r.fulfill({json:{ok:true}})});
+  await ref.goto(base+'/?next=plan');
+  await el('planClient').selectOption({label:clientName});
+  await ref.locator('[data-source=cards]').click();
+  await el('refNext').click();
+  ok(await el('sourceNotice').isVisible(),width+' px missing card copy blocked');
+  await el('slides').fill('첫 장 예문\n두 번째 장 예문');
+  await el('refCaption').fill('기존 캡션');
+  await el('signal').selectOption('댓글');
+  await el('refNext').click();
+  await el('refTopic').fill('접이식 컵');
+  await el('adaptScript').click();
+  ok(!sourcePayload&&await fits(ref),width+' px no generation before consent');
+  await el('adaptOK').check();await el('adaptScript').click();await el('refHead').waitFor();
+  ok(sourcePayload.reference.caption==='기존 캡션'&&sourcePayload.reference.slides.includes('첫 장')&&!sourcePayload.clientId&&(await el('refBody').inputValue()).includes('7장'),width+' px card source and target isolated');
+  await ref.locator('#alternatives summary').click();
+  await ref.locator('#choices button').first().click();
+  await el('refSave').click();
+  await el('refSaved').filter({hasText:/내부 기획으로 저장/}).waitFor();
+  ok(savePayload.clientId&&savePayload.shared===false&&savePayload.hook==='바쁜 아침'&&!JSON.stringify(savePayload).includes('기존 캡션')&&['【헤드카피】','【본문】','【행동문구】','8장'].every(s=>savePayload.script.includes(s))&&await fits(ref),width+' px three editable sections saved privately without source');
+  await ref.reload();
+  await ref.locator('[data-source=link]').click();
+  await ref.route('**/api/reference/link',r=>r.fulfill({status:422,json:{error:'공개 영상 접근 제한'}}));
+  await el('reelUrl').fill('https://www.instagram.com/reel/test_clip/');
+  await el('loadReel').click();await ref.getByText('공개 영상 접근 제한').waitFor();
+  ok(await el('spoken').isVisible()&&!await el('spoken').inputValue(),width+' px inaccessible link offers direct input and no fake transcript');
+  await el('spoken').fill('참고 대사');await el('subtitle').fill('참고 자막');await el('action').fill('손동작');
+  await el('refNext').click();await el('refTopic').fill('출근용 컵');await el('adaptOK').check();await el('adaptScript').click();
+  await el('refHead').waitFor();
+  ok(sourcePayload.reference.action==='손동작'&&sourcePayload.reference.spoken==='참고 대사'&&!sourcePayload.url&&await fits(ref),width+' px reel text and movement survive review');
+  await ref.reload();
+  await el('reelFile').waitFor();
+  await ref.locator('[data-source=file]').click();
+  // Local, synthetic WebM with a tone, no microphones or external media.
+  const movie=Buffer.from(await ref.evaluate(async()=>{
+   const c=document.createElement('canvas');c.width=100;c.height=160;
+   const g=c.getContext('2d'),stream=c.captureStream(10);
+   const ac=new AudioContext(),dest=ac.createMediaStreamDestination(),tone=ac.createOscillator();
+   tone.connect(dest);tone.start();await ac.resume();stream.addTrack(dest.stream.getAudioTracks()[0]);
+   const record=new MediaRecorder(stream,{mimeType:'video/webm;codecs=vp8,opus'});
+   const chunks=[];record.ondataavailable=e=>chunks.push(e.data);
+   const done=new Promise(resolve=>{record.onstop=resolve});
+   record.start();
+   for(let i=0;i<12;i++){
+    g.fillStyle=i%2?'#333':'#eee';g.fillRect(0,0,100,160);
+    await new Promise(r=>setTimeout(r,100));
+   }
+   record.stop();await done;stream.getTracks().forEach(t=>t.stop());await ac.close();
+   return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));
+  }));
+  let extracted;
+  await ref.route('**/api/reference/extract',r=>{
+   reads++;extracted=r.request().postDataJSON();
+   return r.fulfill({json:{spoken:'테스트 음성',subtitle:'예시 자막',action:'장면 전환',warnings:[]}});
+  });
+  await el('reelFile').setInputFiles({name:'sample.webm',mimeType:'video/webm',buffer:movie});
+  await el('extractReel').waitFor({timeout:16000});
+  await el('extractReel').click();
+  ok(!reads&&await fits(ref),width+' px real video loads without triggering an AI call');
+  await el('extractOK').check();await el('extractReel').click();
+  await el('spoken').waitFor({timeout:20000});
+  ok(reads===1&&extracted.audio.startsWith('UklG')&&extracted.frames.length>=2&&extracted.frames[0].jpg.startsWith('/9j')&&await el('spoken').inputValue()==='테스트 음성'&&!await el('extractOK').isChecked(),width+' px real WAV and JPEG extraction, mock transcript');
+  await ref.close();
+
   await back();
   await nav('schedule');
   await page.locator('[data-action="new-event"]').click();

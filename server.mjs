@@ -1,4 +1,6 @@
 import http from 'node:http';
+import {adapt,extract} from './reference.mjs';
+import {fetchReel} from './reel-source.mjs';
 import {issueRecovery,validRecovery} from './admin-recovery.mjs';
 import {serveBrand} from './brand-assets.mjs';
 import { initialAdminCredentials } from './admin-config.mjs';
@@ -99,8 +101,8 @@ async function state(u){
  for(const c of contents){const x=admin?{...c}:pick(c,['id','clientId','title','type','stage','shoot','due','hook','script','caption','shared','review','feedback','published','deliveredOn']);if(!admin){x.reviewUrl=safeStoredDrive(c.reviewUrl,'file');if(['납품 완료','게시 완료'].includes(c.stage))x.final=safeStoredDrive(c.final,'file')}contentOutput.push({...x,reviewVersion:reviewVersion(c),reviewHistory:byContent.get(c.id)||[]})}
  return {...await financeState(db,u,contents),user:{role:u.role,clientId:u.clientId,email:u.email},clients:clientOutput,contents:contentOutput,events:admin?events:events.map(x=>pick(x,['id','clientId','title','type','date','time','shared']))};
 }
-const limits=new Map();function rate(req,scope){const key=scope+':'+req.socket.remoteAddress;const now=Date.now();if(limits.size>10000)for(const [k,v] of limits)if(v.until<now)limits.delete(k);if(limits.size>20000)fail(429,'잠시 후 다시 시도하세요.');let v=limits.get(key);if(!v||v.until<now){v={n:0,until:now+15*60e3};limits.set(key,v)}if(++v.n>20)fail(429,'로그인 시도가 많습니다. 잠시 후 다시 시도하세요.')}
-async function body(req){assert(req.headers['content-type']?.split(';')[0]==='application/json','JSON 요청이 필요합니다.');let size=0,chunks=[];for await(const c of req){size+=c.length;if(size>150000)fail(413,'요청이 너무 큽니다.');chunks.push(c)}try{const x=JSON.parse(Buffer.concat(chunks).toString()||'{}');assert(x&&typeof x==='object'&&!Array.isArray(x));return x}catch{fail(400,'잘못된 JSON 요청입니다.')}}
+const limits=new Map();function rate(req,scope){const key=scope+':'+req.socket.remoteAddress;const now=Date.now();if(limits.size>10000)for(const [k,v] of limits)if(v.until<now)limits.delete(k);if(limits.size>20000)fail(429,'잠시 후 다시 시도하세요.');let v=limits.get(key);if(!v||v.until<now){v={n:0,until:now+15*60e3};limits.set(key,v)}if(++v.n>20)fail(429,/^(reference|planning):/.test(scope)?'기획 요청이 많습니다. 잠시 후 다시 시도하세요.':'로그인 시도가 많습니다. 잠시 후 다시 시도하세요.')}
+async function body(req,limit=150000){assert(req.headers['content-type']?.split(';')[0]==='application/json','JSON 요청이 필요합니다.');let size=0,chunks=[];for await(const c of req){size+=c.length;if(size>limit)fail(413,'요청이 너무 큽니다.');chunks.push(c)}try{const x=JSON.parse(Buffer.concat(chunks).toString()||'{}');assert(x&&typeof x==='object'&&!Array.isArray(x));return x}catch{fail(400,'잘못된 JSON 요청입니다.')}}
 function json(res,status,obj){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(obj))}
 async function saveRecord(kind,f,u){const id=uid(f.id),old=await getRow(kind,id),base={id};let x;
  if(kind==='clients'){
@@ -135,7 +137,8 @@ const driveConfig=()=>{
  const enabled=/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)&&/^[A-Za-z0-9_-]{20,100}$/.test(apiKey)&&/^\d{5,20}$/.test(appId);
  return enabled?{enabled,clientId,apiKey,appId}:{enabled:false};
 };
-const studioAssets=new Map([['/studio-tools',['public/studio-tools.html','text/html; charset=utf-8']],['/studio-tools.js',['public/studio-tools.js','text/javascript; charset=utf-8']]]);
+let mediaBusy=false;
+const studioAssets=new Map([['/reference.js',['public/reference.js','text/javascript; charset=utf-8']],['/studio-tools',['public/studio-tools.html','text/html; charset=utf-8']],['/studio-tools.js',['public/studio-tools.js','text/javascript; charset=utf-8']]]);
 const pickerAssets=new Map([['/drive-picker', ['public/drive-picker.html','text/html; charset=utf-8']],['/drive-picker.js',['public/drive-picker.js','text/javascript; charset=utf-8']],['/drive-selection.mjs',['public/drive-selection.mjs','text/javascript; charset=utf-8']],['/drive-links.mjs',['drive-links.mjs','text/javascript; charset=utf-8']]]);
 const scriptHash=createHash('sha256').update(html.toString().split('<script>')[1].split('</script>')[0]).digest('base64');
 const server=http.createServer(async(req,res)=>{
@@ -157,7 +160,7 @@ const server=http.createServer(async(req,res)=>{
     res.writeHead(302,{Location:'/?next=studio','Cache-Control':'no-store'});res.end();return;
    }
    if(!user)fail(401,'로그인이 필요합니다.');
-   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; media-src blob:; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
    const [file,type]=studioAssets.get(path);res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});res.end(readFileSync(resolve(ROOT,file)));return;
   }
   if(req.method==='GET'&&path==='/api/planning-config'){await db.transaction(async()=>requireAdmin(await requireUser(req)));json(res,200,{ai:aiEnabled()});return}
@@ -176,6 +179,25 @@ const server=http.createServer(async(req,res)=>{
   if(path==='/api/state'&&req.method==='GET'){const result=await db.transaction(async()=>state(await requireUser(req)));json(res,200,result);return}
   if(!path.startsWith('/api/')||req.method!=='POST')fail(404,'페이지를 찾을 수 없습니다.');
   if(req.headers.origin!==ORIGIN)fail(403,'요청 출처를 확인할 수 없습니다.');
+  if(['/api/reference/link','/api/reference/extract','/api/reference/plan'].includes(path)){
+   const admin=async()=>db.transaction(async()=>{const u=await requireUser(req);requireAdmin(u);return u});
+   const user=await admin();
+   const isPlan=path.endsWith('/plan');
+   rate(req,(isPlan?'planning:':'reference:')+user.id);
+   if(!isPlan&&mediaBusy)fail(429,'다른 영상 처리 중입니다. 잠시 후 시도하세요.');
+   if(!isPlan)mediaBusy=true;
+   try{
+    const input=await body(req,path.endsWith('/extract')?11200000:150000);
+    if((await admin()).id!==user.id)fail(403,'로그인을 확인하세요.');
+    const result=isPlan?await adapt(input):path.endsWith('/link')?await fetchReel(input.url):await extract(input);
+    if((await admin()).id!==user.id)fail(403,'로그인을 확인하세요.');
+    if(Buffer.isBuffer(result)){
+     res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':result.length,'Cache-Control':'no-store','Cross-Origin-Resource-Policy':'same-origin'});
+     res.end(result);return;
+    }
+    json(res,200,result);return;
+   }finally{if(!isPlan)mediaBusy=false}
+  }
   const f=await body(req),action=path.slice(5);
   if(action==='plan'){
    const u=await db.transaction(async()=>{const u=await requireUser(req);requireAdmin(u);return u});
