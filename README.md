@@ -2,6 +2,10 @@
 
 2026-12-12 · 검수 이력·영상 링크 보호 강화 (운영 배포 전)
 
+## 광고 대본과 강의 자료
+
+[숏폼 기획 지침](AGENTS.md) · [Claude용 지침](CLAUDE.md) · [1·2차 강의 자료 14개와 실습 목록](docs/training/README.md)
+
 ## 구성
 - `public/index.html`: PC/모바일 반응형 웹. 대시보드, 콘텐츠, 거래처, 일정, 자료실, 고객 포털, 로그인/초대.
 - `server.mjs`: Node.js 22.16+ HTTP API 및 SQLite 영구 저장, 관리자/고객 계정 분리, 초대, 검수, 접근 회수, 감사 기록.
