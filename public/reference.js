@@ -317,7 +317,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
      say('titleLabel',p.platform==='youtube'?'유튜브 영상 제목':'틱톡 게시 문구');
      toggle('publicInfo',!linkOnly);toggle('fileRow',!media);toggle('switchCards',false);
      $('reelText').open=true;updateNext();say('sourceNotice','');
-     if(linkOnly)return say('mediaStatus','틱톡 영상 주소를 확인했습니다. 공개 문구가 없어 영상이나 자막 파일이 필요합니다.');
+     if(linkOnly)return say('mediaStatus','공개 문구가 없습니다. 영상을 보며 대사를 적거나 영상·자막 파일을 선택하세요.');
      say('mediaStatus',(p.platform==='youtube'?'제목':'게시 문구')+'만 불러왔습니다. 대사는 영상이나 자막 파일로 추가하세요.');
      return;
     }

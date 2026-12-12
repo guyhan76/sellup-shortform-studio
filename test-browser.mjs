@@ -277,7 +277,7 @@ try{
    assert.equal(u.pathname,'/player/v1/7123456789012345678');
    assert.equal(u.searchParams.get('autoplay'),'0');assert.equal(u.searchParams.get('description'),'1');
    assert.equal(r.request().headers().referer,undefined);
-   return r.fulfill({contentType:'text/html',body:'<main>모의 재생 화면</main>'});
+   return r.fulfill({contentType:'text/html; charset=utf-8',body:'<meta charset="utf-8"><main>모의 재생 화면</main>'});
   });
   await el('reelUrl').fill(tiktok);await el('loadReel').click();await el('spoken').waitFor();
   ok(!await el('publicInfo').isVisible()&&await el('fileRow').isVisible()&&!(await el('refCaption').inputValue())&&await fits(ref),width+' px TikTok without description offers text or video');
@@ -285,7 +285,12 @@ try{
   ok(await el('sourceNotice').isVisible()&&!await el('adaptOK').isVisible(),width+' px link alone is not a transcript');
   ok(playerVisits===0&&await el('watchTikTok').isVisible(),width+' px player opt-in without automatic third-party request');
   await el('watchTikTok').click();
-  await ref.frameLocator('#watchBox iframe').getByText('모의 재생 화면').waitFor();
+  const samplePlayer=ref.frameLocator('#watchBox iframe');
+  try{await samplePlayer.getByText('모의 재생 화면').waitFor()}
+  catch(error){
+   console.log('Player fixture',playerVisits,await ref.locator('#watchBox iframe').count(),ref.frames().map(frame=>new URL(frame.url()).origin));
+   throw error;
+  }
   ok(playerVisits===1&&await fits(ref)&&!await el('spoken').inputValue(),width+' px isolated TikTok viewer leaves transcript empty');
   await el('spoken').fill('샘플 대사');
   ok(!await el('sourceNotice').isVisible(),width+' px stale source warning cleared on entry');
