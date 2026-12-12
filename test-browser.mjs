@@ -1,6 +1,6 @@
 // Chrome in GitHub CI, disposable SQLite, all provider traffic intercepted.
 import {chromium} from 'playwright';
-import {brief,rulePlan} from './planning.mjs';
+import {brief,rulePlan,speechGuide} from './planning.mjs';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
@@ -145,7 +145,9 @@ try{
    const data=route.request().postDataJSON();requests.push(data);
    if(requests.length===2)return route.fulfill({status:502,json:{error:'모의 응답 오류'}});
    const plan=rulePlan(brief(data));
-   return route.fulfill({json:{...plan,mode:'ai',concept:'예시',review:'모의 검토 '+requests.length}});
+   plan.scenes[0].dialogue='다음 주에 어떤 일정이 있는지 달력에서 모두 확인해 보세요';
+   plan.scenes[2].dialogue='여기다 적어두면';
+   return route.fulfill({json:{...plan,mode:'ai',speechGuide:speechGuide(30),concept:'예시',review:'모의 검토 '+requests.length}});
   });
   await aiPage.goto(base+'/?next=plan');
   await aiPage.locator('#mode').selectOption('ai');
@@ -159,6 +161,12 @@ try{
   await aiPage.locator('#generatePlan').click();
   await aiPage.getByText('모의 검토 1').waitFor();
   const draft=aiPage.locator('#draftScript');
+  const pace=aiPage.locator('#paceNote');
+  const initialPace=await pace.innerText();
+  ok(await pace.isVisible()&&['0–3초','8–23초','문장 끝','시연 과정'].every(t=>initialPace.includes(t)),width+' px long hook and incomplete short body flagged before saving');
+  const original=await draft.inputValue();
+  await draft.fill(original.replace('다음 주에 어떤 일정이 있는지 달력에서 모두 확인해 보세요','일정 또 놓쳤어요?').replace('여기다 적어두면','먼저 달력에서 이번 주를 열어요. 화요일에는 티저, 금요일에는 음원 공개를 적어요. 두 팀의 날짜가 한눈에 들어오죠.'));
+  ok(!/0–3초|8–23초/.test(await pace.textContent())&&requests.length===1,width+' px pacing updates locally after manual edits');
   await draft.fill('직접 편집한 원고');
   await aiPage.locator('#revisePlan').click();
   await aiPage.locator('#changes').fill('첫마디 압축');

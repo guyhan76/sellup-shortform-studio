@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {brief,generatePlan,rulePlan,validatePlan,aiEnabled} from './planning.mjs';
+import {brief,generatePlan,rulePlan,validatePlan,aiEnabled,speechGuide} from './planning.mjs';
 let count=0;
 const ok=(v,msg)=>{assert.ok(v,msg);console.log('PASS AI fixture',++count,msg)};
 const input={topic:'전시 일정표',target:'첫 관람객',problem:'이번 주 전시, 놓치셨나요?',benefit:'전시 날짜를 한눈에 확인',type:'노출형',goal:'저장',tone:'다정하게',color:'주황색'};
@@ -31,6 +31,7 @@ let calls=0;
 const result=await generatePlan(request,'ai',env,async(url,init)=>{
  calls++;
  const body=JSON.parse(init.body);
+ ok(['훅 6~14자','해결·근거 45~75자','문장 3개','화면 없이 대사만'].every(part=>body.instructions.includes(part)),'Korean dialogue budgets and spoken demonstration in the request');
  ok(init.headers['OpenAI-Project']==='proj_test'&&init.headers['OpenAI-Organization']==='org-test','Provider scope comes only from server configuration');
  ok(!init.body.includes('proj_test')&&!init.body.includes('org-test'),'Billing scope stays out of the prompt');
  ok(url==='https://api.openai.com/v1/responses'&&init.redirect==='error'&&!body.store&&body.text.format.strict,'Fixed endpoint and strict nonstored request');
@@ -38,6 +39,8 @@ const result=await generatePlan(request,'ai',env,async(url,init)=>{
  ok(['1차 강의','2차 강의','이문공호','A형','노출형','최종안'].every(t=>body.instructions.includes(t)),'Both lecture guides, objective and review included');
  return {ok:true,json:async()=>({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(mock)}]}]})};
 });
+ok(result.speechGuide.length===4&&result.speechGuide[2].start===8&&result.speechGuide[2].end===23,'Authoritative 30-second guide returned for editor checks');
+ok(speechGuide(20)[2].min===30&&speechGuide(15)[2].max===35&&speechGuide(15)[3].min<=speechGuide(15)[3].max,'Shorter plans use their own dialogue budgets');
 ok(calls===1&&result.mode==='ai'&&result.review===mock.review,'One request with in-response review');
 ok(result.scenes[0].dialogue===mock.headlines[1].text&&result.scenes[0].subtitle===mock.headlines[1].text&&result.scenes[3].dialogue===result.cta,'Recommendation and CTA aligned');
 for(const [key,patch] of Object.entries({
