@@ -1,16 +1,19 @@
 import http from 'node:http';
 import { normalizeDriveLink } from './drive-links.mjs';
-import { DatabaseSync } from 'node:sqlite';
-import { readFileSync, mkdirSync, realpathSync, statSync } from 'node:fs';
+import { openDatabase } from './db-adapter.mjs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, resolve, relative, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 const ROOT=dirname(fileURLToPath(import.meta.url));
 const PORT=Number(process.env.PORT||4173),HOST=process.env.HOST||'127.0.0.1',production=process.env.NODE_ENV==='production';
+const DB_MODE=process.env.STUDIO_DB_MODE||'sqlite';
 const ORIGIN=process.env.APP_ORIGIN||`http://${HOST}:${PORT}`;
 function productionConfig(){
  let origin;try{origin=new URL(ORIGIN)}catch{throw Error('Invalid APP_ORIGIN.')}
  if(origin.protocol!=='https:'||origin.origin!==ORIGIN||origin.username||origin.password)throw Error('Production requires a canonical HTTPS APP_ORIGIN (no path or trailing slash).');
+ if(DB_MODE==='postgres')return;
+ if(DB_MODE!=='sqlite')throw Error('Invalid STUDIO_DB_MODE.');
  const path=process.env.DB_PATH, root=process.env.PERSISTENT_DATA_DIR;
  if(!path||!root||!isAbsolute(path)||!isAbsolute(root))throw Error('Production requires absolute DB_PATH and PERSISTENT_DATA_DIR.');
  // The directory must be provisioned as a durable volume by the operator; a path alone cannot prove persistence.
@@ -22,8 +25,7 @@ function productionConfig(){
 }
 if(production)productionConfig();
 const dbPath=resolve(process.env.DB_PATH||resolve(ROOT,'data','studio.sqlite'));
-mkdirSync(dirname(dbPath),{recursive:true,mode:0o700});const db=new DatabaseSync(dbPath);
-db.exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
+const sqliteSchema=`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS clients(id TEXT PRIMARY KEY, payload TEXT NOT NULL, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS contents(id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES clients(id), shared INTEGER NOT NULL, payload TEXT NOT NULL, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, client_id TEXT NOT NULL REFERENCES clients(id), shared INTEGER NOT NULL, payload TEXT NOT NULL, created INTEGER NOT NULL);
@@ -34,17 +36,18 @@ CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT
 CREATE TABLE IF NOT EXISTS invites(token_hash TEXT PRIMARY KEY,client_id TEXT NOT NULL REFERENCES clients(id),email TEXT NOT NULL,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,user_id TEXT NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL,ts INTEGER NOT NULL,detail TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS review_history(id INTEGER PRIMARY KEY, content_id TEXT NOT NULL REFERENCES contents(id), version TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision IN ('approve','changes')), feedback TEXT NOT NULL, ts INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS idx_review_history_content ON review_history(content_id,id);`);
+CREATE INDEX IF NOT EXISTS idx_review_history_content ON review_history(content_id,id);`;
+let db;try{db=await openDatabase({mode:DB_MODE,dbPath,sqliteSchema,production})}catch(e){console.error('Database initialization failed:',e.code||e.name);process.exit(1)};
 const rand=()=>randomBytes(32).toString('hex');const hash=s=>createHash('sha256').update(s).digest('hex');
 function passwordHash(p){const salt=randomBytes(16).toString('hex');return `${salt}:${scryptSync(p,salt,64).toString('hex')}`}
 function checkPassword(p,h){try{const [salt,want]=h.split(':');return timingSafeEqual(Buffer.from(want,'hex'),scryptSync(p,salt,64))}catch{return false}}
 const emailOK=s=>typeof s==='string'&&s.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 const passOK=s=>typeof s==='string'&&s.length>=12&&s.length<=200;
-if(!db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").get()){
+await db.transaction(async()=>{if(!await db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").get()){
  const em=process.env.ADMIN_EMAIL?.trim().toLowerCase(),pw=process.env.ADMIN_PASSWORD;
  if(!emailOK(em)||!passOK(pw))throw Error('Set ADMIN_EMAIL and ADMIN_PASSWORD (12–200 characters) for initial setup.');
- db.prepare('INSERT INTO users(id,email,pwd,role) VALUES(?,?,?,?)').run(rand(),em,passwordHash(pw),'admin');
-}
+ await db.prepare('INSERT INTO users(id,email,pwd,role) VALUES(?,?,?,?)').run(rand(),em,passwordHash(pw),'admin');
+}});
 const dummyHash=passwordHash(rand());
 const stages=['기획','촬영','편집','고객 검수','수정 요청','승인 완료','납품 완료','게시 완료'],types=['노출형','매출전환형','인간미형','CTA형'],eventTypes=['회의','기획서 전달','촬영','편집 마감','고객 검수','최종 납품','게시'];
 function fail(status,message){throw Object.assign(Error(message),{status})}
@@ -55,29 +58,40 @@ function url(v,drive=false){const s=txt(v,2048);if(!s)return '';try{if(drive)ret
 function safeStoredDrive(v,kind='any'){try{return normalizeDriveLink(v,kind)}catch{return ''}}
 const reviewFields=['title','type','hook','script','caption','reviewUrl'];
 const reviewVersion=c=>c.reviewVersion||hash(JSON.stringify([c.id,...reviewFields.map(k=>c[k]||''),c.stage,c.shared]));
-function reviewHistory(c){return db.prepare('SELECT version,decision,feedback,ts FROM review_history WHERE content_id=? ORDER BY id DESC LIMIT 50').all(c.id)}
 function date(v,required=false){const s=txt(v,10);if(!s&&!required)return '';assert(/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s,'올바른 날짜를 입력하세요.');return s}
 function select(v,arr){assert(arr.includes(v),'선택값을 확인하세요.');return v}
-function getRow(kind,id){const r=db.prepare(`SELECT payload FROM ${kind} WHERE id=?`).get(id);return r?JSON.parse(r.payload):null}
+async function getRow(kind,id){const r=await db.prepare(`SELECT payload FROM ${kind} WHERE id=?`).get(id);return r?JSON.parse(r.payload):null}
 const pick=(x,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(x,k)).map(k=>[k,x[k]]));
-function audit(user,action,target,detail=''){db.prepare('INSERT INTO audit(user_id,action,target,ts,detail) VALUES(?,?,?,?,?)').run(user.id,action,target,Date.now(),detail)}
-function sessionUser(req){const token=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('sl_session='))?.slice(11);if(!token||!/^[a-f0-9]{64}$/.test(token))return null;return db.prepare('SELECT u.id,u.email,u.role,u.client_id AS clientId FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires>? AND u.active=1').get(hash(token),Date.now())||null}
-function setSession(res,user){db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());const t=rand();db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(hash(t),user.id,Date.now()+7*864e5);res.setHeader('Set-Cookie',`sl_session=${t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800${production?'; Secure':''}`)}
-function requireUser(req){const u=sessionUser(req);if(!u)fail(401,'로그인이 필요합니다.');return u}
+async function audit(user,action,target,detail=''){await db.prepare('INSERT INTO audit(user_id,action,target,ts,detail) VALUES(?,?,?,?,?)').run(user.id,action,target,Date.now(),detail)}
+async function sessionUser(req){const token=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('sl_session='))?.slice(11);if(!token||!/^[a-f0-9]{64}$/.test(token))return null;return await db.prepare('SELECT u.id,u.email,u.role,u.client_id AS clientId FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires>? AND u.active=1').get(hash(token),Date.now())||null}
+async function setSession(res,user){await db.prepare('DELETE FROM sessions WHERE expires<=?').run(Date.now());const t=rand();await db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(hash(t),user.id,Date.now()+7*864e5);res.setHeader('Set-Cookie',`sl_session=${t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800${production?'; Secure':''}`)}
+async function requireUser(req){const u=await sessionUser(req);if(!u)fail(401,'로그인이 필요합니다.');return u}
 function requireAdmin(u){if(u.role!=='admin')fail(403,'관리자 권한이 필요합니다.')}
-function state(u){const admin=u.role==='admin';const clientRows=admin?db.prepare('SELECT payload FROM clients ORDER BY created DESC').all():db.prepare('SELECT payload FROM clients WHERE id=?').all(u.clientId);const clients=clientRows.map(r=>JSON.parse(r.payload));const rows=k=>(admin?db.prepare(`SELECT payload FROM ${k} ORDER BY created DESC`).all():db.prepare(`SELECT payload FROM ${k} WHERE client_id=? AND shared=1 ORDER BY created DESC`).all(u.clientId)).map(r=>JSON.parse(r.payload));const contents=rows('contents'),events=rows('events');return {user:{role:u.role,clientId:u.clientId,email:u.email},clients:admin?clients.map(c=>{const acct=db.prepare('SELECT active FROM users WHERE client_id=?').get(c.id);return {...c,access:acct?(acct.active?'active':'blocked'):'none'}}):clients.map(c=>({...pick(c,['id','name','quota']),raw:safeStoredDrive(c.raw,'folder'),final:safeStoredDrive(c.final,'folder')})),contents:contents.map(c=>{const x=admin?{...c}:pick(c,['id','clientId','title','type','stage','shoot','due','hook','script','caption','shared','review','feedback','published']);if(!admin){x.reviewUrl=safeStoredDrive(c.reviewUrl,'file');if(['납품 완료','게시 완료'].includes(c.stage))x.final=safeStoredDrive(c.final,'file')}return {...x,reviewVersion:reviewVersion(c),reviewHistory:reviewHistory(c)}}),events:admin?events:events.map(x=>pick(x,['id','clientId','title','type','date','time','shared']))}}
+async function state(u){
+ const admin=u.role==='admin';
+ const clientRows=admin?await db.prepare('SELECT payload FROM clients ORDER BY created DESC').all():await db.prepare('SELECT payload FROM clients WHERE id=?').all(u.clientId);
+ const clients=clientRows.map(r=>JSON.parse(r.payload));
+ const rows=async k=>(admin?await db.prepare(`SELECT payload FROM ${k} ORDER BY created DESC`).all():await db.prepare(`SELECT payload FROM ${k} WHERE client_id=? AND shared=1 ORDER BY created DESC`).all(u.clientId)).map(r=>JSON.parse(r.payload));
+ const contents=await rows('contents'),events=await rows('events'),clientOutput=[],contentOutput=[];
+ const accounts=admin?await db.prepare('SELECT client_id,active FROM users WHERE client_id IS NOT NULL').all():[];const byClient=new Map(accounts.map(a=>[a.client_id,a]));
+ const historySql=`SELECT content_id,version,decision,feedback,ts FROM (SELECT h.content_id,h.version,h.decision,h.feedback,h.ts,h.id,ROW_NUMBER() OVER(PARTITION BY h.content_id ORDER BY h.id DESC) AS rn FROM review_history h JOIN contents c ON c.id=h.content_id ${admin?'':'WHERE c.client_id=? AND c.shared=1'}) recent WHERE rn<=50 ORDER BY id DESC`;
+ const histories=admin?await db.prepare(historySql).all():await db.prepare(historySql).all(u.clientId);const byContent=new Map();
+ for(const h of histories){const list=byContent.get(h.content_id)||[];list.push({version:h.version,decision:h.decision,feedback:h.feedback,ts:Number(h.ts)});byContent.set(h.content_id,list)}
+ for(const c of clients){if(admin){const acct=byClient.get(c.id);clientOutput.push({...c,access:acct?(acct.active?'active':'blocked'):'none'})}else clientOutput.push({...pick(c,['id','name','quota']),raw:safeStoredDrive(c.raw,'folder'),final:safeStoredDrive(c.final,'folder')})}
+ for(const c of contents){const x=admin?{...c}:pick(c,['id','clientId','title','type','stage','shoot','due','hook','script','caption','shared','review','feedback','published']);if(!admin){x.reviewUrl=safeStoredDrive(c.reviewUrl,'file');if(['납품 완료','게시 완료'].includes(c.stage))x.final=safeStoredDrive(c.final,'file')}contentOutput.push({...x,reviewVersion:reviewVersion(c),reviewHistory:byContent.get(c.id)||[]})}
+ return {user:{role:u.role,clientId:u.clientId,email:u.email},clients:clientOutput,contents:contentOutput,events:admin?events:events.map(x=>pick(x,['id','clientId','title','type','date','time','shared']))};
+}
 const limits=new Map();function rate(req,scope){const key=scope+':'+req.socket.remoteAddress;const now=Date.now();if(limits.size>10000)for(const [k,v] of limits)if(v.until<now)limits.delete(k);if(limits.size>20000)fail(429,'잠시 후 다시 시도하세요.');let v=limits.get(key);if(!v||v.until<now){v={n:0,until:now+15*60e3};limits.set(key,v)}if(++v.n>20)fail(429,'로그인 시도가 많습니다. 잠시 후 다시 시도하세요.')}
 async function body(req){assert(req.headers['content-type']?.split(';')[0]==='application/json','JSON 요청이 필요합니다.');let size=0,chunks=[];for await(const c of req){size+=c.length;if(size>150000)fail(413,'요청이 너무 큽니다.');chunks.push(c)}try{const x=JSON.parse(Buffer.concat(chunks).toString()||'{}');assert(x&&typeof x==='object'&&!Array.isArray(x));return x}catch{fail(400,'잘못된 JSON 요청입니다.')}}
-function transaction(fn){db.exec('BEGIN IMMEDIATE');try{const result=fn();db.exec('COMMIT');return result}catch(err){db.exec('ROLLBACK');throw err}}
 function json(res,status,obj){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(obj))}
-function saveRecord(kind,f,u){const id=uid(f.id),old=getRow(kind,id),base={id};let x;
+async function saveRecord(kind,f,u){const id=uid(f.id),old=await getRow(kind,id),base={id};let x;
  if(kind==='clients'){
   const email=txt(f.email,254).toLowerCase(),name=txt(f.name,100),quota=f.quota;assert(name,'거래처명을 입력하세요.');assert(!email||emailOK(email),'이메일을 확인하세요.');assert(Number.isInteger(quota)&&quota>=0&&quota<=10000,'월 제작 수량을 확인하세요.');assert(typeof f.active==='boolean');
-  const account=db.prepare('SELECT email FROM users WHERE client_id=?').get(id);if(account&&account.email!==email)fail(409,'활성화된 고객 계정의 이메일은 이 화면에서 변경할 수 없습니다.');
+  const account=await db.prepare('SELECT email FROM users WHERE client_id=?').get(id);if(account&&account.email!==email)fail(409,'활성화된 고객 계정의 이메일은 이 화면에서 변경할 수 없습니다.');
   x={...base,name,email,quota,active:f.active,instagram:url(f.instagram),target:txt(f.target),color:txt(f.color),raw:url(f.raw,'folder'),final:url(f.final,'folder')};
-  db.prepare('INSERT INTO clients VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run(id,JSON.stringify(x),Date.now());if(old&&old.email!==email)db.prepare('UPDATE invites SET used=1 WHERE client_id=?').run(id);
+  await db.prepare('INSERT INTO clients VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run(id,JSON.stringify(x),Date.now());if(old&&old.email!==email)await db.prepare('UPDATE invites SET used=1 WHERE client_id=?').run(id);
  }else{
-  const clientId=uid(f.clientId),title=txt(f.title,200);assert(getRow('clients',clientId),'거래처가 존재하지 않습니다.');assert(title,'제목을 입력하세요.');assert(typeof f.shared==='boolean');
+  const clientId=uid(f.clientId),title=txt(f.title,200);assert(await getRow('clients',clientId),'거래처가 존재하지 않습니다.');assert(title,'제목을 입력하세요.');assert(typeof f.shared==='boolean');
   // Never transfer a shared item or its review record to another client.
   if(old&&old.clientId!==clientId)fail(409,'기존 항목의 거래처는 변경할 수 없습니다. 새 항목을 등록하세요.');
   if(kind==='contents'){
@@ -90,8 +104,8 @@ function saveRecord(kind,f,u){const id=uid(f.id),old=getRow(kind,id),base={id};l
    if(reset||(changed&&old&&released.includes(old.stage))){x.review='대기';x.feedback=''}
    x.reviewVersion=reset||changed||!old||old.shared!==x.shared||old.stage!==stage?rand():reviewVersion(old);
   }else{const time=txt(f.time,5);assert(!time||/^([01]\d|2[0-3]):[0-5]\d$/.test(time),'시간을 확인하세요.');x={...base,clientId,title,type:select(f.type,eventTypes),date:date(f.date,true),time,shared:f.shared}}
-  db.prepare(`INSERT INTO ${kind} VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET shared=excluded.shared,payload=excluded.payload`).run(id,clientId,x.shared?1:0,JSON.stringify(x),Date.now());
- }audit(u,old?'update_'+kind:'create_'+kind,id);return x;
+  await db.prepare(`INSERT INTO ${kind} VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET shared=excluded.shared,payload=excluded.payload`).run(id,clientId,x.shared?1:0,JSON.stringify(x),Date.now());
+ }await audit(u,old?'update_'+kind:'create_'+kind,id);return x;
 }
 const html=readFileSync(resolve(ROOT,'public','index.html'));
 const scriptHash=createHash('sha256').update(html.toString().split('<script>')[1].split('</script>')[0]).digest('base64');
@@ -102,37 +116,42 @@ const server=http.createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,'http://localhost').pathname;
   if(req.method==='GET'&&(path==='/'||path==='/demo')){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});res.end(html);return}
-  if(req.method==='GET'&&path==='/health'){db.prepare('SELECT 1').get();json(res,200,{ok:true});return}
-  if(path==='/api/state'&&req.method==='GET'){json(res,200,state(requireUser(req)));return}
+  if(req.method==='GET'&&path==='/health'){try{await db.health();json(res,200,{ok:true})}catch{json(res,503,{ok:false})}return}
+  if(path==='/api/state'&&req.method==='GET'){const result=await db.transaction(async()=>state(await requireUser(req)));json(res,200,result);return}
   if(!path.startsWith('/api/')||req.method!=='POST')fail(404,'페이지를 찾을 수 없습니다.');
   if(req.headers.origin!==ORIGIN)fail(403,'요청 출처를 확인할 수 없습니다.');
   const f=await body(req),action=path.slice(5);
+  // Buffer cookies/body until the DB transaction commits successfully.
+  const reply=await db.transaction(async()=>{
+  const headers={};const output={setHeader:(k,v)=>{headers[k]=v}};
   if(action==='login'){
-   rate(req,'login');const em=txt(f.email,254).toLowerCase(),p=typeof f.password==='string'&&f.password.length<=200?f.password:'';const u=db.prepare('SELECT * FROM users WHERE email=? AND active=1').get(em);if(!checkPassword(p,u?.pwd||dummyHash)||!u)fail(401,'이메일 또는 비밀번호가 올바르지 않습니다.');setSession(res,u);json(res,200,{ok:true});return;
+   rate(req,'login');const em=txt(f.email,254).toLowerCase(),p=typeof f.password==='string'&&f.password.length<=200?f.password:'';const u=await db.prepare('SELECT * FROM users WHERE email=? AND active=1').get(em);if(!checkPassword(p,u?.pwd||dummyHash)||!u)fail(401,'이메일 또는 비밀번호가 올바르지 않습니다.');await setSession(output,u);return {body:{ok:true},headers};
   }
   if(action==='accept'){
-   rate(req,'accept');const token=txt(f.token,64),email=txt(f.email,254).toLowerCase();assert(/^[a-f0-9]{64}$/.test(token)&&emailOK(email)&&passOK(f.password),'초대 정보와 12자 이상의 비밀번호를 확인하세요.');const h=hash(token),inv=db.prepare('SELECT * FROM invites WHERE token_hash=? AND used=0 AND expires>?').get(h,Date.now());if(!inv||inv.email!==email)fail(403,'유효하지 않거나 만료된 초대 링크입니다.');if(db.prepare('SELECT id FROM users WHERE email=? OR client_id=?').get(email,inv.client_id))fail(409,'이미 활성화된 계정입니다.');const u={id:rand(),email,role:'client',client_id:inv.client_id};db.exec('BEGIN IMMEDIATE');try{db.prepare('INSERT INTO users(id,email,pwd,role,client_id) VALUES(?,?,?,?,?)').run(u.id,email,passwordHash(f.password),'client',inv.client_id);db.prepare('UPDATE invites SET used=1 WHERE client_id=?').run(inv.client_id);audit(u,'accept_invite',inv.client_id);db.exec('COMMIT')}catch(err){db.exec('ROLLBACK');throw err}setSession(res,u);json(res,200,{ok:true});return;
+   rate(req,'accept');const token=txt(f.token,64),email=txt(f.email,254).toLowerCase();assert(/^[a-f0-9]{64}$/.test(token)&&emailOK(email)&&passOK(f.password),'초대 정보와 12자 이상의 비밀번호를 확인하세요.');const h=hash(token),inv=await db.prepare('SELECT * FROM invites WHERE token_hash=? AND used=0 AND expires>?').get(h,Date.now());if(!inv||inv.email!==email)fail(403,'유효하지 않거나 만료된 초대 링크입니다.');if(await db.prepare('SELECT id FROM users WHERE email=? OR client_id=?').get(email,inv.client_id))fail(409,'이미 활성화된 계정입니다.');const u={id:rand(),email,role:'client',client_id:inv.client_id};await db.prepare('INSERT INTO users(id,email,pwd,role,client_id) VALUES(?,?,?,?,?)').run(u.id,email,passwordHash(f.password),'client',inv.client_id);await db.prepare('UPDATE invites SET used=1 WHERE client_id=?').run(inv.client_id);await audit(u,'accept_invite',inv.client_id);await setSession(output,u);return {body:{ok:true},headers};
   }
-  const u=requireUser(req);
-  if(action==='logout'){const token=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('sl_session='))?.slice(11);if(token)db.prepare('DELETE FROM sessions WHERE token_hash=?').run(hash(token));res.setHeader('Set-Cookie',`sl_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production?'; Secure':''}`);json(res,200,{ok:true});return}
+  const u=await requireUser(req);
+  if(action==='logout'){const token=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('sl_session='))?.slice(11);if(token)await db.prepare('DELETE FROM sessions WHERE token_hash=?').run(hash(token));output.setHeader('Set-Cookie',`sl_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${production?'; Secure':''}`);return {body:{ok:true},headers}}
   if(action==='review'){
    if(u.role!=='client')fail(403,'고객 계정에서만 검수할 수 있습니다.');const cid=uid(f.id);
-   transaction(()=>{const r=db.prepare('SELECT payload FROM contents WHERE id=? AND client_id=? AND shared=1').get(cid,u.clientId);if(!r)fail(404,'공유된 콘텐츠가 없습니다.');const c=JSON.parse(r.payload);if(c.stage!=='고객 검수')fail(409,'현재 검수 대기 상태가 아닙니다.');
+   const r=await db.prepare('SELECT payload FROM contents WHERE id=? AND client_id=? AND shared=1').get(cid,u.clientId);if(!r)fail(404,'공유된 콘텐츠가 없습니다.');const c=JSON.parse(r.payload);if(c.stage!=='고객 검수')fail(409,'현재 검수 대기 상태가 아닙니다.');
    const version=reviewVersion(c);if(f.reviewVersion!==version)fail(409,'새 검수본이 등록되었을 수 있습니다. 창을 닫고 새로고침한 뒤 확인해 주세요.');
-   const decision=select(f.decision,['approve','changes']),feedback=txt(f.feedback,3000);assert(decision!=='changes'||feedback,'수정 요청 내용을 입력해 주세요.');c.review=decision==='approve'?'승인':'수정 요청';c.stage=decision==='approve'?'승인 완료':'수정 요청';c.feedback=feedback;c.reviewVersion=version;db.prepare('UPDATE contents SET payload=? WHERE id=? AND client_id=? AND shared=1').run(JSON.stringify(c),cid,u.clientId);db.prepare('INSERT INTO review_history(content_id,version,decision,feedback,ts) VALUES(?,?,?,?,?)').run(cid,version,decision,feedback,Date.now());audit(u,'review_'+decision,cid,feedback)});json(res,200,{ok:true});return;
+   const decision=select(f.decision,['approve','changes']),feedback=txt(f.feedback,3000);assert(decision!=='changes'||feedback,'수정 요청 내용을 입력해 주세요.');c.review=decision==='approve'?'승인':'수정 요청';c.stage=decision==='approve'?'승인 완료':'수정 요청';c.feedback=feedback;c.reviewVersion=version;await db.prepare('UPDATE contents SET payload=? WHERE id=? AND client_id=? AND shared=1').run(JSON.stringify(c),cid,u.clientId);await db.prepare('INSERT INTO review_history(content_id,version,decision,feedback,ts) VALUES(?,?,?,?,?)').run(cid,version,decision,feedback,Date.now());await audit(u,'review_'+decision,cid,feedback);return {body:{ok:true},headers};
   }
   requireAdmin(u);
-  if(['clients','contents','events'].includes(action)){json(res,200,transaction(()=>saveRecord(action,f,u)));return}
+  if(['clients','contents','events'].includes(action)){return {body:await saveRecord(action,f,u),headers}}
   if(action==='access'){
-   const cid=uid(f.clientId);assert(typeof f.active==='boolean');const account=db.prepare('SELECT id FROM users WHERE client_id=?').get(cid);if(!account)fail(404,'활성화된 고객 계정이 없습니다.');db.prepare('UPDATE users SET active=? WHERE id=?').run(f.active?1:0,account.id);if(!f.active){db.prepare('DELETE FROM sessions WHERE user_id=?').run(account.id);db.prepare('UPDATE invites SET used=1 WHERE client_id=?').run(cid)}audit(u,f.active?'allow_access':'revoke_access',cid);json(res,200,{ok:true});return;
+   const cid=uid(f.clientId);assert(typeof f.active==='boolean');const account=await db.prepare('SELECT id FROM users WHERE client_id=?').get(cid);if(!account)fail(404,'활성화된 고객 계정이 없습니다.');await db.prepare('UPDATE users SET active=? WHERE id=?').run(f.active?1:0,account.id);if(!f.active){await db.prepare('DELETE FROM sessions WHERE user_id=?').run(account.id);await db.prepare('UPDATE invites SET used=1 WHERE client_id=?').run(cid)}await audit(u,f.active?'allow_access':'revoke_access',cid);return {body:{ok:true},headers};
   }
   if(action==='invite'){
-   const cid=uid(f.clientId),c=getRow('clients',cid);if(!c||!emailOK(c.email))fail(400,'고객 이메일을 먼저 등록하세요.');if(db.prepare('SELECT id FROM users WHERE email=? OR client_id=?').get(c.email,cid))fail(409,'이미 활성화된 고객 계정입니다.');const token=rand();db.prepare('UPDATE invites SET used=1 WHERE client_id=?').run(cid);db.prepare('INSERT INTO invites(token_hash,client_id,email,expires) VALUES(?,?,?,?)').run(hash(token),cid,c.email,Date.now()+48*3600e3);audit(u,'invite',cid);json(res,200,{url:`${ORIGIN}/#invite=${token}`});return;
+   const cid=uid(f.clientId),c=await getRow('clients',cid);if(!c||!emailOK(c.email))fail(400,'고객 이메일을 먼저 등록하세요.');if(await db.prepare('SELECT id FROM users WHERE email=? OR client_id=?').get(c.email,cid))fail(409,'이미 활성화된 고객 계정입니다.');const token=rand();await db.prepare('UPDATE invites SET used=1 WHERE client_id=?').run(cid);await db.prepare('INSERT INTO invites(token_hash,client_id,email,expires) VALUES(?,?,?,?)').run(hash(token),cid,c.email,Date.now()+48*3600e3);await audit(u,'invite',cid);return {body:{url:`${ORIGIN}/#invite=${token}`},headers};
   }
   fail(404,'지원하지 않는 요청입니다.');
+  });
+  for(const [key,value] of Object.entries(reply.headers))res.setHeader(key,value);json(res,200,reply.body);
  }catch(err){if(!res.headersSent)json(res,err.status||500,{error:err.status?err.message:'서버 오류가 발생했습니다.'});else res.end();if(!err.status)console.error('request failed:',err.name)}
 });
 server.listen(PORT,HOST,()=>console.log(`Sellup Shortform Studio: ${ORIGIN} (demo: ${ORIGIN}/demo)`));
 
-function shutdown(){server.close(()=>{db.close();process.exit(0)});setTimeout(()=>process.exit(1),10000).unref()}
+function shutdown(){server.close(async()=>{await db.close();process.exit(0)});setTimeout(()=>process.exit(1),10000).unref()}
 process.once('SIGTERM',shutdown);process.once('SIGINT',shutdown);

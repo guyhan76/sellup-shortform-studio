@@ -1,6 +1,6 @@
 {
   "name": "sellup-shortform-studio",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,9 +8,13 @@
   },
   "scripts": {
     "start": "node server.mjs",
-    "test": "node test.mjs && node test-persistence.mjs && node test-review.mjs",
-    "check": "node --check server.mjs && node --check test.mjs && node --check db-maintenance.mjs && node --check test-persistence.mjs && node --check drive-links.mjs && node --check test-review.mjs",
+    "test": "node test-all.mjs",
+    "check": "node --check server.mjs && node --check test.mjs && node --check db-maintenance.mjs && node --check test-persistence.mjs && node --check drive-links.mjs && node --check test-review.mjs && node --check db-adapter.mjs && node --check test-postgres.mjs && node --check test-all.mjs",
     "backup": "node db-maintenance.mjs backup",
-    "restore": "node db-maintenance.mjs restore"
+    "restore": "node db-maintenance.mjs restore",
+    "test:postgres": "node test-postgres.mjs"
+  },
+  "dependencies": {
+    "postgres": "3.4.7"
   }
 }

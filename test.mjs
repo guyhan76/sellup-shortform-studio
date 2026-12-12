@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 const base='http://127.0.0.1:4191',dir=mkdtempSync(join(tmpdir(),'sellup-test-')),pwd=randomBytes(16).toString('hex'),customerPwd=randomBytes(16).toString('hex');
-const proc=spawn(process.execPath,['server.mjs'],{cwd:dirname(fileURLToPath(import.meta.url)),env:{...process.env,HOST:'127.0.0.1',PORT:'4191',APP_ORIGIN:base,NODE_ENV:'test',DB_PATH:join(dir,'test.sqlite'),ADMIN_EMAIL:'admin@example.test',ADMIN_PASSWORD:pwd},stdio:['ignore','pipe','pipe']});
+const proc=spawn(process.execPath,['server.mjs'],{cwd:dirname(fileURLToPath(import.meta.url)),env:{...process.env,STUDIO_DB_MODE:process.env.STUDIO_TEST_USE_POSTGRES==='1'?'postgres':'sqlite',HOST:'127.0.0.1',PORT:'4191',APP_ORIGIN:base,NODE_ENV:'test',DB_PATH:join(dir,'test.sqlite'),ADMIN_EMAIL:'admin@example.test',ADMIN_PASSWORD:pwd},stdio:['ignore','pipe','pipe']});
 let checks=0;function ok(condition,msg){assert.ok(condition,msg);console.log('PASS',++checks,msg)}
 async function call(path,method='GET',body,cookie='',origin=base){const r=await fetch(base+'/api/'+path,{method,headers:{'Content-Type':'application/json',Origin:origin,...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:r.status,body:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0]}}
 async function wait(){for(let i=0;i<60;i++){try{if((await fetch(base+'/health')).ok)return}catch{}await new Promise(r=>setTimeout(r,100))}throw Error('Server not started')}
@@ -49,4 +49,4 @@ try{await wait();
  ok((await call('logout','POST',{},admin)).status===200,'Logout works');
  ok((await call('state','GET',undefined,admin)).status===401,'Logged-out session invalid');
  console.log(`\n${checks} checks passed.`);
-}finally{proc.kill();await new Promise(r=>proc.on('exit',r));rmSync(dir,{recursive:true,force:true})}
+}finally{if(proc.exitCode===null&&proc.signalCode===null){const done=new Promise(r=>proc.once('exit',r));proc.kill();await done;}rmSync(dir,{recursive:true,force:true})}
