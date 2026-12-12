@@ -1,0 +1,26 @@
+{
+  "id": "/",
+  "name": "셀업랩스 숏폼대행 관리센터",
+  "short_name": "셀업랩스",
+  "description": "Sellup Labs Shortform Studio",
+  "lang": "ko",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f7f9",
+  "theme_color": "#22231e",
+  "icons": [
+    {
+      "src": "/brand/icon-192.png?v=1",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/icon-512.png?v=1",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

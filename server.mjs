@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {serveBrand} from './brand-assets.mjs';
 import { initialAdminCredentials } from './admin-config.mjs';
 import { normalizeDriveLink } from './drive-links.mjs';
 import { financeState, financeAction, deliveryDate } from './finance.mjs';
@@ -127,14 +128,15 @@ const pickerAssets=new Map([['/drive-picker', ['public/drive-picker.html','text/
 const scriptHash=createHash('sha256').update(html.toString().split('<script>')[1].split('</script>')[0]).digest('base64');
 const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
- res.setHeader('Content-Security-Policy',`default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
+ res.setHeader('Content-Security-Policy',`default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
  res.setHeader('Cross-Origin-Opener-Policy','same-origin-allow-popups');
  if(production)res.setHeader('Strict-Transport-Security','max-age=31536000');
  try{
   const path=new URL(req.url,'http://localhost').pathname;
+  if(serveBrand(req,res,path))return;
   if(req.method==='GET'&&studioAssets.has(path)){
    await db.transaction(async()=>requireUser(req));
-   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
    const [file,type]=studioAssets.get(path);res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});res.end(readFileSync(resolve(ROOT,file)));return;
   }
   if(req.method==='GET'&&path==='/api/planning-config'){await db.transaction(async()=>requireAdmin(await requireUser(req)));json(res,200,{ai:aiEnabled()});return}
