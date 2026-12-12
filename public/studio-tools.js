@@ -23,7 +23,7 @@ function updateBrandGuide(){
  $('copyBrand').hidden=!(client?.target||client?.tone||client?.color);
  guide.textContent=lines.map(([label,value])=>label+' · '+value).join('\n');
 }
-let activeClient='';
+let activeClient='',references;
 const draftFields=['draftTitle','draftHook','draftScript','draftCaption'];
 const values=()=>Object.fromEntries(draftFields.map(key=>[key,$(key).value]));
 function updateMode(){
@@ -53,11 +53,12 @@ $('copyBrand').addEventListener('click',()=>{
 $('planClient').addEventListener('change',()=>{
  const id=$('planClient').value;
  if(id===activeClient)return;
- if((draft&&!draft.saved||[...form.querySelectorAll('input:not([type=checkbox]),textarea')].some(el=>el.value))&&!confirm('거래처를 바꾸면 작성 중인 내용이 초기화됩니다. 계속할까요?')){
+ if(working||references?.busy()){$('planClient').value=activeClient;return}
+ if((references?.dirty()||draft&&!draft.saved||[...form.querySelectorAll('input:not([type=checkbox]),textarea')].some(el=>el.value))&&!confirm('거래처를 바꾸면 작성 중인 내용이 초기화됩니다. 계속할까요?')){
   $('planClient').value=activeClient;return;
  }
  form.reset();$('planClient').value=activeClient=id;
- draft=previous=null;
+ draft=previous=null;references?.reset();
  for(const key of draftFields)$(key).value='';
  $('result').hidden=true;$('planOutput').replaceChildren();$('planFeedback').textContent='';
  updateBrandGuide();updateMode();
@@ -166,10 +167,11 @@ function stat(label,v,cover){const d=node('div',null,'stat');d.append(node('span
 async function load(){const month=$('reportMonth').value,clientId=$('reportClient').value;const r=await api('performance-report?'+new URLSearchParams({month,clientId}));latestReport=r;const m=$('metrics');m.replaceChildren(...['views','clicks','inquiries','orders','saves','comments'].map(k=>stat(metricNames[k],fmt(r.summary[k]),`${r.coverage[k].reported}/${r.count}개 기록`)),...Object.entries({retention3s:'3초 유지율',completion:'완료율',ctr:'클릭률',cac:'신규 고객 획득비',roas:'광고비 대비 매출'}).map(([k,t])=>{const a=r.ratios[k];return stat(t,a.value==null?'미측정':fmt(a.value)+(k==='cac'?'원':k==='roas'?'배':'%'),`${a.reported}/${r.count}개 기록`)}));$('reportRows').replaceChildren(...r.rows.map(x=>{const tr=node('tr');for(const t of [x.title,x.platform,fmt(x.views),fmt(x.clicks),fmt(x.inquiries),fmt(x.orders),x.source==='export'?'내보내기 자료':'직접 입력'])tr.append(node('td',t));return tr}));$('insight').textContent=!r.count?'등록된 성과가 없습니다.':`총 ${r.count}개 콘텐츠·플랫폼 기록. 조회수는 노출·시청 지표이며 매출 전환의 증거가 아닙니다. 클릭·문의·주문과 같은 기간의 광고비를 함께 확인하세요. 일부만 보고된 지표는 보고 범위가 표시됩니다.`}
 $('metricForm').addEventListener('submit',e=>{e.preventDefault();busy(e.submitter,async()=>{const f=Object.fromEntries(new FormData(e.target));f.shared=f.shared==='on';for(const k of Object.keys(metricNames))f[k]=f[k]===''?null:Number(f[k]);if(latestReport?.rows.some(r=>r.contentId===f.contentId&&r.platform===f.platform&&r.month===f.month)&&!confirm('기존 같은 월 성과를 정정하시겠습니까?'))return;await api('performance',f);$('reportMonth').value=f.month;await load();show('성과 기록을 저장했습니다.')})});
 $('loadReport').addEventListener('click',()=>busy($('loadReport'),load));$('printReport').addEventListener('click',()=>window.print());$('planTab').addEventListener('click',()=>openTab(false));$('reportTab').addEventListener('click',()=>openTab(true));
-async function init(){state=await api('state');const month=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit'}).format(new Date());$('reportMonth').value=month;$('metricForm').elements.month.value=month;const admin=state.user.role==='admin';options($('reportClient'),admin?[['','전체 거래처'],...state.clients.map(c=>[c.id,c.name])]:[[state.user.clientId,state.clients[0]?.name||'내 거래처']]);if(!admin){$('title').textContent='월간 성과 보고서';$('intro').textContent='공유된 콘텐츠의 성과를 확인하세요.';$('clientFilterLabel').hidden=true;setTab(true);return}$('tabs').hidden=false;$('metricForm').hidden=false;options($('planClient'),state.clients.map(c=>[c.id,c.name]));activeClient=$('planClient').value;updateBrandGuide();options($('metricContent'),state.contents.filter(c=>['납품 완료','게시 완료'].includes(c.stage)&&c.published).map(c=>[c.id,`${state.clients.find(x=>x.id===c.clientId)?.name||''} · ${c.title}`]));for(const [k,t] of Object.entries(metricNames)){const label=node('label',t),i=node('input');i.name=k;i.type='number';i.min='0';i.max='1000000000000';i.step='1';i.placeholder='미측정';label.append(i);$('metricInputs').append(label)}
+async function init(){state=await api('state');const month=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit'}).format(new Date());$('reportMonth').value=month;$('metricForm').elements.month.value=month;const admin=state.user.role==='admin';options($('reportClient'),admin?[['','전체 거래처'],...state.clients.map(c=>[c.id,c.name])]:[[state.user.clientId,state.clients[0]?.name||'내 거래처']]);if(!admin){$('title').textContent='월간 성과 보고서';$('intro').textContent='공유된 콘텐츠의 성과를 확인하세요.';$('clientFilterLabel').hidden=true;setTab(true);return}$('tabs').hidden=false;$('metricForm').hidden=false;options($('planClient'),state.clients.map(c=>[c.id,c.name]));activeClient=$('planClient').value;updateBrandGuide();references=setupReferences({api,getClient:()=>state.clients.find(c=>c.id===activeClient),legacyBusy:()=>working});options($('metricContent'),state.contents.filter(c=>['납품 완료','게시 완료'].includes(c.stage)&&c.published).map(c=>[c.id,`${state.clients.find(x=>x.id===c.clientId)?.name||''} · ${c.title}`]));for(const [k,t] of Object.entries(metricNames)){const label=node('label',t),i=node('input');i.name=k;i.type='number';i.min='0';i.max='1000000000000';i.step='1';i.placeholder='미측정';label.append(i);$('metricInputs').append(label)}
  setTab(location.hash==='#report');
  try{
   aiReady=(await api('planning-config')).ai;
+  references.configure(aiReady);
   if(aiReady){const o=node('option','AI 기획·대본');o.value='ai';$('mode').append(o);$('revisePlan').hidden=!draft}
   updateMode();
  }catch{$('aiStatus').textContent='AI 연결 확인 실패 · 강의 공식 초안을 사용할 수 있습니다.'}
