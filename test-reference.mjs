@@ -27,6 +27,25 @@ ok(true,'No caption substitution or foreign downloads');
 await assert.rejects(fetchReel(link,async url=>url===link?doc(html):new Response('not a video',{headers:{'content-type':'video/mp4'}})));
 await assert.rejects(fetchReel(link,async url=>url===link?doc(html):new Response('x',{headers:{'content-type':'video/mp4','content-length':'60000000'}})),e=>e.status===413);
 ok(true,'Media type and size enforced');
+const player=item=>'<script type="application/json" data-test="1">'+JSON.stringify({data:[item,{code:'unrelated',video_url:'https://unrelated.fbcdn.net/other.mp4'}]})+'</script>';
+const src='https://s.cdninstagram.com/test.mp4';
+const lookup=(page,allowCaption=true)=>fetchReel(link,async(url,opts)=>{
+ if(url===link)return doc(page);
+ assert.equal(url,src);assert.equal(opts.redirect,'error');assert.equal(opts.credentials,'omit');
+ return video();
+},{allowCaption});
+const item={code:'test_clip',video_versions:[{url:'https://other.example/demo.mp4'},{url:src}]};
+const identity='<meta property="og:url" content="https://www.instagram.com/channel/p/test_clip/">';
+ok(Buffer.isBuffer(await lookup(identity+player(item))),'Public MP4 identified by code, ignoring other recommendations and foreign variants');
+ok(Buffer.isBuffer(await lookup(player({shortcode:'test_clip',video_url:src}))),'Alternate public player format');
+for(const bad of [player({...item,code:'other'}),player({...item,user:{is_private:true}}),identity.replace('test_clip','elsewhere')+player(item),player({code:'other',caption:{text:'wrong'}})])await assert.rejects(lookup(bad),e=>e.status===422);
+ok(true,'Reject other posts, private items and misidentified pages');
+const captionDoc=identity+'<meta property="og:description" content="2 likes, 1 comment - fixture on December 10: &quot;가방 &amp; 컵&#10;어떻게 골라요?&quot;.">';
+assert.deepEqual(await lookup(captionDoc),{kind:'caption',caption:'가방 & 컵\n어떻게 골라요?'});
+await assert.rejects(lookup(captionDoc,false),e=>e.status===422);
+ok(true,'Explicit opt-in for caption only with post identity');
+const fromPost=await lookup(player({code:'test_clip',caption:{text:'제목과 캡션'}}));
+ok(fromPost.kind==='caption'&&fromPost.caption==='제목과 캡션'&&!fromPost.spoken,'Text is never a video transcript');
 const a=Buffer.alloc(46);a.write('RIFF');a.writeUInt32LE(38,4);a.write('WAVEfmt ',8);a.writeUInt32LE(16,16);a.writeUInt16LE(1,20);a.writeUInt16LE(1,22);a.writeUInt32LE(16000,24);a.writeUInt16LE(16,34);a.write('data',36);a.writeUInt32LE(2,40);
 const frame={sec:.1,jpg:Buffer.from([255,216,255,217]).toString('base64')};
 const mediaInput={audio:a.toString('base64'),frames:[frame],consent:true};
@@ -50,6 +69,10 @@ ok(count===2&&output.spoken==='왜 그럴까요?'&&output.action&&output.subtitl
 const partial=await extract(mediaInput,env,async url=>url.endsWith('transcriptions')?new Response('private',{status:403}):complete({subtitle:'제목',action:''}));
 ok(!partial.spoken&&partial.subtitle==='제목'&&partial.warnings.length===1&&!JSON.stringify(partial).includes('private'),'Partial results and safe errors');
 const input={consent:true,reference:{kind:'cards',signal:'댓글',question:'재질은 무엇인가요?',slides:'첫 장은 질문\n둘째 장은 답변',caption:'캡션 별도',spoken:'private'},topic:'캠핑 컵',facts:'접이식 손잡이',format:'shortform',type:'노출형',goal:'저장',duration:30,clientId:'private',url:'private',email:'private'};
+const cap={kind:'caption',caption:'질문과 비교',signal:'댓글',spoken:'ignored'};
+const capBrief=referenceBrief({...input,reference:cap});
+assert.throws(()=>referenceBrief({...input,reference:{...cap,caption:''}}));
+ok(capBrief.reference.kind==='caption'&&!capBrief.reference.spoken&&capBrief.reference.caption===cap.caption,'Caption-only source has no spoken audio or invented video');
 const result={analysis:{hook:'질문',need:'공간',transition:'비교 후',rhythm:'문답'},target:'캠핑 초보',headlines:['뭘 챙기세요?','가방이 꽉 찼나요?','손잡이 접어 봤어요?'].map(text=>({text,empathy:4,benefit:4,curiosity:4,reason:'공감'})),recommended:1,body:['짐이 많아요.','손잡이를 접어 보세요.'],cta:'저장해 주세요.',caption:'다음 캠핑 전 저장해요.',directions:'손을 크게 담는다.',review:'동작 확인'};
 let charged=0;
 const out=await adapt(input,env,async(url,opts)=>{

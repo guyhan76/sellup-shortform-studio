@@ -189,7 +189,7 @@ const server=http.createServer(async(req,res)=>{
    try{
     const input=await body(req,path.endsWith('/extract')?11200000:150000);
     if((await admin()).id!==user.id)fail(403,'로그인을 확인하세요.');
-    const result=isPlan?await adapt(input):path.endsWith('/link')?await fetchReel(input.url):await extract(input);
+    const result=isPlan?await adapt(input):path.endsWith('/link')?await fetchReel(input.url,fetch,{allowCaption:input.allowCaption===true}):await extract(input);
     if((await admin()).id!==user.id)fail(403,'로그인을 확인하세요.');
     if(Buffer.isBuffer(result)){
      res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':result.length,'Cache-Control':'no-store','Cross-Origin-Resource-Policy':'same-origin'});
