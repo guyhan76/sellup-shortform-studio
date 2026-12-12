@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { normalizeDriveLink } from './drive-links.mjs';
+import { financeState, financeAction, deliveryDate } from './finance.mjs';
 import { openDatabase } from './db-adapter.mjs';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, resolve, relative, isAbsolute, sep } from 'node:path';
@@ -36,7 +37,10 @@ CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,user_id TEXT NOT
 CREATE TABLE IF NOT EXISTS invites(token_hash TEXT PRIMARY KEY,client_id TEXT NOT NULL REFERENCES clients(id),email TEXT NOT NULL,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,user_id TEXT NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL,ts INTEGER NOT NULL,detail TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS review_history(id INTEGER PRIMARY KEY, content_id TEXT NOT NULL REFERENCES contents(id), version TEXT NOT NULL, decision TEXT NOT NULL CHECK(decision IN ('approve','changes')), feedback TEXT NOT NULL, ts INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS idx_review_history_content ON review_history(content_id,id);`;
+CREATE INDEX IF NOT EXISTS idx_review_history_content ON review_history(content_id,id);
+CREATE TABLE IF NOT EXISTS contracts(id TEXT PRIMARY KEY,client_id TEXT NOT NULL REFERENCES clients(id),month TEXT NOT NULL,payload TEXT NOT NULL,created INTEGER NOT NULL,UNIQUE(client_id,month));
+CREATE TABLE IF NOT EXISTS payments(id TEXT PRIMARY KEY,client_id TEXT NOT NULL REFERENCES clients(id),contract_id TEXT NOT NULL REFERENCES contracts(id),payload TEXT NOT NULL,created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_payments_contract ON payments(contract_id);`;
 let db;try{db=await openDatabase({mode:DB_MODE,dbPath,sqliteSchema,production})}catch(e){console.error('Database initialization failed:',e.code||e.name);process.exit(1)};
 const rand=()=>randomBytes(32).toString('hex');const hash=s=>createHash('sha256').update(s).digest('hex');
 function passwordHash(p){const salt=randomBytes(16).toString('hex');return `${salt}:${scryptSync(p,salt,64).toString('hex')}`}
@@ -78,8 +82,8 @@ async function state(u){
  const histories=admin?await db.prepare(historySql).all():await db.prepare(historySql).all(u.clientId);const byContent=new Map();
  for(const h of histories){const list=byContent.get(h.content_id)||[];list.push({version:h.version,decision:h.decision,feedback:h.feedback,ts:Number(h.ts)});byContent.set(h.content_id,list)}
  for(const c of clients){if(admin){const acct=byClient.get(c.id);clientOutput.push({...c,access:acct?(acct.active?'active':'blocked'):'none'})}else clientOutput.push({...pick(c,['id','name','quota']),raw:safeStoredDrive(c.raw,'folder'),final:safeStoredDrive(c.final,'folder')})}
- for(const c of contents){const x=admin?{...c}:pick(c,['id','clientId','title','type','stage','shoot','due','hook','script','caption','shared','review','feedback','published']);if(!admin){x.reviewUrl=safeStoredDrive(c.reviewUrl,'file');if(['납품 완료','게시 완료'].includes(c.stage))x.final=safeStoredDrive(c.final,'file')}contentOutput.push({...x,reviewVersion:reviewVersion(c),reviewHistory:byContent.get(c.id)||[]})}
- return {user:{role:u.role,clientId:u.clientId,email:u.email},clients:clientOutput,contents:contentOutput,events:admin?events:events.map(x=>pick(x,['id','clientId','title','type','date','time','shared']))};
+ for(const c of contents){const x=admin?{...c}:pick(c,['id','clientId','title','type','stage','shoot','due','hook','script','caption','shared','review','feedback','published','deliveredOn']);if(!admin){x.reviewUrl=safeStoredDrive(c.reviewUrl,'file');if(['납품 완료','게시 완료'].includes(c.stage))x.final=safeStoredDrive(c.final,'file')}contentOutput.push({...x,reviewVersion:reviewVersion(c),reviewHistory:byContent.get(c.id)||[]})}
+ return {...await financeState(db,u,contents),user:{role:u.role,clientId:u.clientId,email:u.email},clients:clientOutput,contents:contentOutput,events:admin?events:events.map(x=>pick(x,['id','clientId','title','type','date','time','shared']))};
 }
 const limits=new Map();function rate(req,scope){const key=scope+':'+req.socket.remoteAddress;const now=Date.now();if(limits.size>10000)for(const [k,v] of limits)if(v.until<now)limits.delete(k);if(limits.size>20000)fail(429,'잠시 후 다시 시도하세요.');let v=limits.get(key);if(!v||v.until<now){v={n:0,until:now+15*60e3};limits.set(key,v)}if(++v.n>20)fail(429,'로그인 시도가 많습니다. 잠시 후 다시 시도하세요.')}
 async function body(req){assert(req.headers['content-type']?.split(';')[0]==='application/json','JSON 요청이 필요합니다.');let size=0,chunks=[];for await(const c of req){size+=c.length;if(size>150000)fail(413,'요청이 너무 큽니다.');chunks.push(c)}try{const x=JSON.parse(Buffer.concat(chunks).toString()||'{}');assert(x&&typeof x==='object'&&!Array.isArray(x));return x}catch{fail(400,'잘못된 JSON 요청입니다.')}}
@@ -97,6 +101,7 @@ async function saveRecord(kind,f,u){const id=uid(f.id),old=await getRow(kind,id)
   if(kind==='contents'){
    const stage=select(f.stage,stages);
    x={...base,clientId,title,shared:f.shared,type:select(f.type,types),stage,shoot:date(f.shoot),due:date(f.due),hook:txt(f.hook,2000),script:txt(f.script,20000),caption:txt(f.caption,10000),raw:url(f.raw,true),reviewUrl:url(f.reviewUrl,'file'),final:url(f.final,'file'),published:url(f.published),note:txt(f.note,10000),review:old?.review||'대기',feedback:old?.feedback||''};
+   x.deliveredOn=deliveryDate(f,old,x);
    const changed=!!old&&(reviewFields.some(k=>(old[k]||'')!==(x[k]||''))||!!old.final&&old.final!==x.final);
    const released=['승인 완료','납품 완료','게시 완료'];
    if(changed&&old&&released.includes(old.stage)&&released.includes(stage))fail(409,'승인된 대본 또는 영상이 변경되었습니다. 다시 검수 요청해 주세요.');
@@ -108,13 +113,26 @@ async function saveRecord(kind,f,u){const id=uid(f.id),old=await getRow(kind,id)
  }await audit(u,old?'update_'+kind:'create_'+kind,id);return x;
 }
 const html=readFileSync(resolve(ROOT,'public','index.html'));
+const driveConfig=()=>{
+ const {GOOGLE_PICKER_CLIENT_ID:clientId='',GOOGLE_PICKER_API_KEY:apiKey='',GOOGLE_PICKER_APP_ID:appId=''}=process.env;
+ const enabled=/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)&&/^[A-Za-z0-9_-]{20,100}$/.test(apiKey)&&/^\d{5,20}$/.test(appId);
+ return enabled?{enabled,clientId,apiKey,appId}:{enabled:false};
+};
+const pickerAssets=new Map([['/drive-picker', ['public/drive-picker.html','text/html; charset=utf-8']],['/drive-picker.js',['public/drive-picker.js','text/javascript; charset=utf-8']],['/drive-selection.mjs',['public/drive-selection.mjs','text/javascript; charset=utf-8']],['/drive-links.mjs',['drive-links.mjs','text/javascript; charset=utf-8']]]);
 const scriptHash=createHash('sha256').update(html.toString().split('<script>')[1].split('</script>')[0]).digest('base64');
 const server=http.createServer(async(req,res)=>{
  res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
  res.setHeader('Content-Security-Policy',`default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
+ res.setHeader('Cross-Origin-Opener-Policy','same-origin-allow-popups');
  if(production)res.setHeader('Strict-Transport-Security','max-age=31536000');
  try{
   const path=new URL(req.url,'http://localhost').pathname;
+  if(req.method==='GET'&&(path==='/api/drive-config'||pickerAssets.has(path))){
+   await db.transaction(async()=>requireAdmin(await requireUser(req)));
+   if(path==='/api/drive-config'){json(res,200,driveConfig());return;}
+   if(path==='/drive-picker')res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' https://apis.google.com https://accounts.google.com/gsi/client https://www.gstatic.com; style-src 'unsafe-inline' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/ https://docs.google.com https://drive.google.com; connect-src 'self' https://accounts.google.com/gsi/ https://www.googleapis.com https://apis.google.com https://docs.google.com https://drive.google.com; img-src data: https://*.googleusercontent.com https://www.gstatic.com https://ssl.gstatic.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+   const [file,type]=pickerAssets.get(path);res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});res.end(readFileSync(resolve(ROOT,file)));return;
+  }
   if(req.method==='GET'&&(path==='/'||path==='/demo')){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});res.end(html);return}
   if(req.method==='GET'&&path==='/health'){try{await db.health();json(res,200,{ok:true})}catch{json(res,503,{ok:false})}return}
   if(path==='/api/state'&&req.method==='GET'){const result=await db.transaction(async()=>state(await requireUser(req)));json(res,200,result);return}
@@ -139,6 +157,7 @@ const server=http.createServer(async(req,res)=>{
    const decision=select(f.decision,['approve','changes']),feedback=txt(f.feedback,3000);assert(decision!=='changes'||feedback,'수정 요청 내용을 입력해 주세요.');c.review=decision==='approve'?'승인':'수정 요청';c.stage=decision==='approve'?'승인 완료':'수정 요청';c.feedback=feedback;c.reviewVersion=version;await db.prepare('UPDATE contents SET payload=? WHERE id=? AND client_id=? AND shared=1').run(JSON.stringify(c),cid,u.clientId);await db.prepare('INSERT INTO review_history(content_id,version,decision,feedback,ts) VALUES(?,?,?,?,?)').run(cid,version,decision,feedback,Date.now());await audit(u,'review_'+decision,cid,feedback);return {body:{ok:true},headers};
   }
   requireAdmin(u);
+  if(['contracts','payments','payment-void'].includes(action))return {body:await financeAction(db,action,f,u,audit),headers};
   if(['clients','contents','events'].includes(action)){return {body:await saveRecord(action,f,u),headers}}
   if(action==='access'){
    const cid=uid(f.clientId);assert(typeof f.active==='boolean');const account=await db.prepare('SELECT id FROM users WHERE client_id=?').get(cid);if(!account)fail(404,'활성화된 고객 계정이 없습니다.');await db.prepare('UPDATE users SET active=? WHERE id=?').run(f.active?1:0,account.id);if(!f.active){await db.prepare('DELETE FROM sessions WHERE user_id=?').run(account.id);await db.prepare('UPDATE invites SET used=1 WHERE client_id=?').run(cid)}await audit(u,f.active?'allow_access':'revoke_access',cid);return {body:{ok:true},headers};

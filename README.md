@@ -39,9 +39,9 @@ node test.mjs
 7. 운영 설정: 업무 데이터 JSON 내보내기. 계정 비밀번호·세션은 제외됩니다. JSON 내보내기는 전체 DB 백업 및 복구 기능과 다릅니다.
 
 ## Google Drive 연결 범위
-현재 구현은 `drive.google.com`, `docs.google.com`의 HTTPS 링크를 등록·열기하는 방식입니다. 기존 파일의 권한을 자동으로 변경하지 않으며, 고객 폴더를 전 고객에게 공개하면 안 됩니다. 고객별 폴더에 지정된 계정만 초대하세요. 원본 제출 폴더, 검수 폴더, 최종 납품 폴더를 따로 두고 내부 작업 폴더는 고객과 공유하지 마세요. 앱의 공유 토글이나 계정 차단은 Google Drive의 기존 권한을 회수하지 않습니다.
+기존 HTTPS 링크 직접 입력과 v0.6 Google Picker 선택·업로드 연결을 지원합니다. 기존 파일의 권한을 자동으로 변경하지 않으며, 고객 폴더를 전 고객에게 공개하면 안 됩니다. 고객별 폴더에 지정된 계정만 초대하세요. 원본 제출 폴더, 검수 폴더, 최종 납품 폴더를 따로 두고 내부 작업 폴더는 고객과 공유하지 마세요. 앱의 공유 토글이나 계정 차단은 Google Drive의 기존 권한을 회수하지 않습니다.
 
-다음 개발 단계: Google OAuth 2.0과 Google Picker API(권장 `drive.file` 범위), 서버 토큰 암호화 및 회수, 필요한 파일 선택 및 메타데이터 연결, 고객별 폴더/파일 ACL 검증. 외부 공개 전 Google OAuth 클라이언트 및 실제 사용 승인 필요.
+Google Picker는 관리자 전용 팝업에서 단기 `drive.file` 토큰으로 선택한 자료의 메타데이터를 확인합니다. 토큰을 서버로 전송하거나 영구 저장하지 않습니다. 실제 고객 ACL 검사와 자동 권한 변경은 미지원입니다. 아래 설정 후 실제 연결 확인이 필요합니다.
 공식 문서: https://developers.google.com/workspace/drive/api/guides/api-specific-auth
 
 ## 배포 전 확인 사항 (현재 미실행)
@@ -57,7 +57,7 @@ node test.mjs
 Notion 템플릿 4개의 기획서·일정 중복을 줄이는 목적으로 설계되었습니다. 기존 Notion과 Google Drive, aiadcast, 결제 계정은 변경하지 않습니다.
 
 ## GitHub 등록 및 개발
-등록용 버전: `0.4.0`. SQLite 개발 모드 및 PostgreSQL 선택 모드로 `npm run check`, `npm test`, `npm start`를 사용할 수 있습니다. GitHub Actions는 main에 푸시하거나 PR을 생성하면 구문 검사와 API 회귀 검사를 실행하도록 설정되어 있습니다. 최초 원격 등록 이후 Actions 실행 상태를 확인해야 합니다. 자세한 작업 방식은 CONTRIBUTING.md를 참고하세요.
+등록용 버전: `0.7.0`. SQLite 개발 모드 및 PostgreSQL 선택 모드로 `npm run check`, `npm test`, `npm start`를 사용할 수 있습니다. GitHub Actions는 main에 푸시하거나 PR을 생성하면 구문 검사와 API 회귀 검사를 실행하도록 설정되어 있습니다. 최초 원격 등록 이후 Actions 실행 상태를 확인해야 합니다. 자세한 작업 방식은 CONTRIBUTING.md를 참고하세요.
 
 
 ## v0.2 백업과 복구
@@ -73,7 +73,7 @@ Notion 템플릿 4개의 기획서·일정 중복을 줄이는 목적으로 설�
 - 고객 폴더에는 Drive 폴더 링크, 콘텐츠 검수본과 완성본에는 개별 파일 또는 Docs 문서 링크를 입력합니다. 알려진 파일/폴더 경로만 허용하며 링크의 형식을 정규화합니다. 링크가 가리키는 실제 파일의 존재, 접근 권한, 파일 형식 또는 동일한 Drive 파일 ID의 내용 변경은 검증하지 못합니다. `open?id`는 파일 링크로 해석하며 실제 폴더라면 폴더 전용 URL로 다시 등록하세요. 기존 비정상 링크는 관리자에게 보존되나 고객 화면에서 숨겨지며 수정이 필요할 수 있습니다.
 - 새 검수 요청 또는 검수 대상의 변경 시 새로운 검수 버전이 발급됩니다. 이전 버전의 승인/수정 요청은 HTTP 409로 거절합니다. 새로고침하여 최신 대본과 영상을 다시 확인하세요. 승인 또는 납품 후 대본/검수본 교체 및 기존 완성본 교체 시 재검수가 필요합니다. 기존 관리자 수동 단계 조정은 그대로 유지합니다.
 - 고객 검수 결과는 트랜잭션으로 이력에 저장됩니다. 고객에게는 공유 중인 본인 콘텐츠의 이력만 제공하며 최근 50건을 표시합니다. v0.3부터 별도 검수 이력을 기록하고 이전 v0.2 기록은 기존 감사 로그 및 현재 피드백에 보존합니다. 기존 데이터베이스는 자동으로 새 테이블을 추가합니다.
-- OAuth, Google Picker, 실제 Drive ACL 검증 및 파일 업로드는 아직 미구현입니다. Drive 파일을 업데이트할 때 다른 파일 ID의 새 검수본으로 저장하고 권한을 별도 확인하세요.
+- Google Picker와 OAuth 연결 코드는 구현되어 있으나 실제 Google Cloud 설정·권한 승인·파일 선택 및 업로드 검증은 아직 필요합니다. Drive 파일을 업데이트할 때 다른 파일 ID의 새 검수본으로 저장하고 권한을 별도 확인하세요.
 
 ## v0.4 PostgreSQL 운영 준비 (별도 프로젝트 필수)
 
@@ -90,3 +90,22 @@ Notion 템플릿 4개의 기획서·일정 중복을 줄이는 목적으로 설�
 `npm run check`와 `npm test`는 SQLite 회귀 검사입니다. `npm run test:postgres`는 GitHub Actions의 폐기 가능한 localhost `studio_ci` DB에서만 실행되며, 동일 API·검수 테스트와 동시성·재시작·롤백·DB 권한 테스트를 포함합니다. 이 검사는 운영 DB에서 실행하면 안 됩니다. Postgres 패키지는 정확한 버전 및 무결성 해시로 고정했습니다. 실제 Supabase TLS와 pooler 연결, PostgreSQL 운영 백업/복구, 기존 SQLite·Notion 데이터 이관, 실제 Drive ACL 및 OAuth 연동은 아직 별도 검증이 필요합니다. SQLite 백업/복구 명령은 PostgreSQL에 사용하지 않습니다.
 
 공식 문서: https://supabase.com/docs/guides/database/connecting-to-postgres · https://render.com/docs/free · https://render.com/docs/blueprint-spec
+
+## v0.6 / v0.7 변경 사항
+
+### Google Drive 설정 (v0.6)
+1. 전용 Google Cloud 프로젝트에서 Google Picker API와 Google Drive API를 활성화합니다. OAuth 동의 화면과 웹 애플리케이션 클라이언트 ID를 만들고 운영 HTTPS origin을 등록합니다.
+2. 브라우저용 API 키에는 해당 웹 origin과 Picker API 제한을 적용합니다. 클라이언트 ID, API 키, 프로젝트 번호를 각각 `GOOGLE_PICKER_CLIENT_ID`, `GOOGLE_PICKER_API_KEY`, `GOOGLE_PICKER_APP_ID`에 설정합니다. 서버 비밀키/서비스 계정 또는 고객 파일을 GitHub에 올리지 않습니다.
+3. 관리자 계정에서 거래처·콘텐츠 수정 → Drive 선택 → Google 계정 승인 → 파일/폴더 선택 또는 업로드 → 저장 순으로 검증합니다. 검수본·완성본은 영상 MIME을 확인하며 바로가기와 휴지통 파일은 거부합니다. 선택 결과만 부모 화면으로 전달합니다.
+4. 미설정 시 기존 링크 직접 입력이 가능합니다. OAuth 토큰은 브라우저 메모리에서만 사용하며 Google SDK는 관리자 팝업에서만 로드됩니다.
+5. 고객별 Drive 폴더·파일 공유 권한은 운영자가 Drive에서 검증합니다. 링크 등록은 Google ACL을 부여하거나 변경하지 않습니다. 업로드 위치가 올바른 고객 폴더인지 반드시 확인합니다. 실제 Google 로그인, 선택·업로드, 모바일 팝업 동작은 배포 후 별도 검증 필요.
+
+공식 참고: https://developers.google.com/workspace/drive/picker/guides/web-picker / https://developers.google.com/identity/oauth2/web/guides/use-token-model
+
+### 월별 계약·정산 (v0.7)
+- 거래처와 계약월 조합은 하나만 등록할 수 있습니다. 계약 편수, 최종 청구액(KRW 정수), 결제 예정일, 내부 메모, 공유 여부를 관리합니다.
+- 입금은 별도의 변경 불가 원장에 수동 기록합니다. 부분 입금, 미수금, 완납 및 중복 요청 차단을 지원합니다. 기존 입금 정정은 사유와 별도 정정 행으로 기록합니다. 실제 결제, 환불, 링크페이 발급, 세금계산서 발행 또는 자동 입금 확인을 수행하지 않습니다.
+- 실제 납품일은 최초 납품 완료/게시 완료와 완성본 링크 확인 후 기록합니다. 이후 재검수는 기존 납품일을 보존합니다. 납품 예정일을 실제 날짜로 추정하지 않습니다. 과거 완료 건은 실제 납품일을 수동 기록해야 집계됩니다. 최초 기록의 날짜 정정 워크플로는 별도 후속 개발입니다.
+- 공유를 선택한 계약만 고객에게 금액·입금·미수금·공유 납품 요약을 제공합니다. 내부 메모와 입금 원장은 관리자에게만 반환합니다. 고객 납품 편수는 고객에게 공유된 콘텐츠 기준입니다.
+- 기존 PostgreSQL 설치는 v0.7 서버를 시작하기 전에 전용 DB에 `db/postgres-schema.sql`을 다시 적용합니다(신규 테이블만 추가, 기존 레코드 삭제 없음). 운영 전 백업 및 별도 DB에서 검증합니다. SQLite는 기존 DB에 테이블을 자동 추가합니다.
+- `npm test`는 기존 85개 및 신규 계약·Drive 45개 검사를 실행합니다. `npm run test:postgres`는 별도 CI 테스트 DB에 한해서 실행합니다. 실제 Drive API 호출/고객 결제는 자동 테스트에서 실행하지 않습니다.
