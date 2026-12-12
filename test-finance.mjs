@@ -22,6 +22,8 @@ try{await start();const a=(await call('login',{email:'admin@example.test',passwo
  const picker=await fetch(base+'/drive-picker',{headers:{Cookie:a}});ok(picker.status===200&&picker.headers.get('content-security-policy').includes('https://accounts.google.com/gsi/client'),'Google CSP scoped to admin Picker page');
  const main=await fetch(base+'/',{headers:{Cookie:a}});ok(!main.headers.get('content-security-policy').includes('accounts.google.com'),'Main page CSP remains strict');
  ok(picker.headers.get('referrer-policy')==='strict-origin','Admin Picker sends origin only, not path or query');
+ const pickerPage=await picker.text();ok(pickerPage.includes('class="brand-logo"')&&pickerPage.includes('/brand/sellup-logo.png')&&picker.headers.get('content-security-policy').includes("img-src 'self'"),'Picker serves official logo with scoped CSP');
+ ok(pickerPage.includes('id="choose" type="button" disabled')&&pickerPage.includes('id="cancel"')&&pickerPage.includes('aria-live="polite"')&&pickerPage.includes('id="close"'),'Picker has accessible loading status and cancel controls');
  ok(main.headers.get('referrer-policy')==='no-referrer','Main app keeps private referrer policy');
  const deniedPicker=await fetch(base+'/drive-picker');ok(deniedPicker.status===401&&deniedPicker.headers.get('referrer-policy')==='no-referrer','Unauthenticated Picker denied without referrer exception');
  const pickerScript=await fetch(base+'/drive-picker.js',{headers:{Cookie:a}});ok(pickerScript.headers.get('referrer-policy')==='no-referrer','Picker asset keeps default private referrer header');
