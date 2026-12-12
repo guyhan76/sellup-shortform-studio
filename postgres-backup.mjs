@@ -1,7 +1,7 @@
 // Operator-only CLI. Never imported by the web server. No credentials in argv or logs.
 import {execFileSync} from 'node:child_process';
 import {createCipheriv,createDecipheriv,randomBytes,timingSafeEqual} from 'node:crypto';
-import {readFileSync,statSync,writeFileSync,mkdtempSync,linkSync,rmSync} from 'node:fs';
+import {readFileSync,statSync,writeFileSync,mkdtempSync,linkSync,rmSync,copyFileSync,constants} from 'node:fs';
 import {resolve,dirname,join,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
 const header=Buffer.from('SELLUP-STUDIO-PG-1\n');
@@ -35,7 +35,14 @@ export function publish(path,archive,key){
   writeFileSync(temp,seal(archive,key),{mode:0o600,flag:'wx'});
   const check=unseal(readFileSync(temp),key);
   try{requireSafe(timingSafeEqual(check,archive))}finally{check.fill(0)}
-  linkSync(temp,path); // No replacement of an existing backup.
+  // Restricted Windows volumes may disallow hard links. Keep exclusive
+  // creation on both paths and reauthenticate the actual copied bytes.
+  try{linkSync(temp,path)}catch(err){
+   if(!['EPERM','ENOTSUP','EOPNOTSUPP','EXDEV'].includes(err.code))throw err;
+   copyFileSync(temp,path,constants.COPYFILE_EXCL);
+   const copied=unseal(readFileSync(path),key);
+   try{requireSafe(timingSafeEqual(copied,archive))}finally{copied.fill(0)}
+  }
  }finally{rmSync(dir,{recursive:true,force:true})}
 }
 const marker="SELECT app FROM studio_private.installation WHERE id=1";
