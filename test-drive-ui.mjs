@@ -5,19 +5,19 @@ import {runInNewContext} from 'node:vm';
 import {selectedDriveLink} from './public/drive-selection.mjs';
 const source=readFileSync(new URL('./public/drive-picker.js',import.meta.url),'utf8').replace(/^import .*;$/m,'');
 let count=0;const ok=(value,label)=>{assert.ok(value,label);console.log('PASS picker UI',++count,label)};
-async function mount(kind='folder',enabled=true){
+async function mount(kind='folder',enabled=true,opts={}){
  const ids=['status','choose','state','state-title','choose-label','picker-title','description','close','cancel'];
  const nodes=new Map(ids.map(id=>[id,{textContent:'',disabled:id==='choose',dataset:{},events:{},addEventListener(k,f){this.events[k]=f}}]));
- let closed=0,posted=[],callbacks={},disposed=0,tokenRequests=0,scope='',origin='https://example.test',metadataCalls=0;
+ let closed=0,posted=[],callbacks={},disposed=0,tokenRequests=0,scope='',origin='https://example.test',metadataCalls=0,uploadViews=0;
  const chain=()=>({setIncludeFolders(){return this},setSelectFolderEnabled(){return this},setMimeTypes(){return this}});
  const picker={setVisible(){},dispose(){disposed++}};
- const doc={querySelector:s=>nodes.get(s.slice(1)),addEventListener(){},createElement(){return {}},head:{append(s){queueMicrotask(()=>s.onload())}}};
+ const doc={querySelector:s=>nodes.get(s.slice(1)),addEventListener(){},createElement(){return {}},head:{append(s){queueMicrotask(()=>opts.scriptFailure?s.onerror():s.onload())}}};
  const builder={addView(){return this},setOAuthToken(){return this},setDeveloperKey(){return this},setAppId(){return this},setOrigin(){return this},setCallback(f){callbacks.picker=f;return this},build(){return picker}};
- const context={URL,URLSearchParams,selectedDriveLink,document:doc,location:{origin,hash:'#nonce=fixture-test-1234567890123456&kind='+kind},window:{opener:{postMessage(m,o){posted.push({m,o})}},close(){closed++}},fetch:async url=>{if(url==='/api/drive-config')return {ok:true,json:async()=>({enabled,clientId:'fixture.apps.googleusercontent.com',apiKey:'fixture-public-test-key',appId:'123456789'})};metadataCalls++;return {ok:true,json:async()=>({id:'folder_fixture',mimeType:'application/vnd.google-apps.folder'})}},gapi:{load(k,o){o.callback()}},google:{picker:{DocsView:function(){return chain()},ViewId:{DOCS:'docs'},PickerBuilder:function(){return builder},DocsUploadView:function(){return chain()},Action:{CANCEL:'cancel',PICKED:'picked'}},accounts:{oauth2:{initTokenClient(o){callbacks.oauth=o;scope=o.scope;return {requestAccessToken(){tokenRequests++}}},hasGrantedAllScopes(){return true}}}}};
+ const context={URL,AbortController,AbortSignal,setTimeout,clearTimeout,URLSearchParams,selectedDriveLink,document:doc,location:{origin,hash:'#nonce=fixture-test-1234567890123456&kind='+kind},window:{opener:{postMessage(m,o){posted.push({m,o})}},close(){closed++}},fetch:async url=>{if(url==='/api/drive-config')return {ok:true,json:async()=>({enabled,clientId:'fixture.apps.googleusercontent.com',apiKey:'fixture-public-test-key',appId:'123456789'})};metadataCalls++;if(opts.metadata)return opts.metadata();return {ok:true,json:async()=>({id:'folder_fixture',mimeType:'application/vnd.google-apps.folder'})}},gapi:{load(k,o){o.callback()}},google:{picker:{DocsView:function(){return chain()},ViewId:{DOCS:'docs'},PickerBuilder:function(){return builder},DocsUploadView:function(){uploadViews++;return chain()},Action:{CANCEL:'cancel',PICKED:'picked'}},accounts:{oauth2:{initTokenClient(o){callbacks.oauth=o;scope=o.scope;return {requestAccessToken(){tokenRequests++}}},hasGrantedAllScopes(){return true}}}}};
  // The actual nonce validation accepts hexadecimal characters and hyphens only.
  context.location.hash='#nonce=01234567-89ab-cdef-0123-456789abcdef&kind='+kind;
  runInNewContext(source,context);await new Promise(r=>setImmediate(r));
- return {nodes,callbacks,stats:()=>({closed,posted,disposed,tokenRequests,scope,metadataCalls})}
+ return {nodes,callbacks,stats:()=>({closed,posted,disposed,tokenRequests,scope,metadataCalls,uploadViews})}
 }
 const a=await mount();
 ok(a.nodes.get('picker-title').textContent==='공유 폴더 선택'&&a.nodes.get('choose-label').textContent==='Drive에서 폴더 선택','Folder-specific title and action');
@@ -32,4 +32,34 @@ ok(!('access_token' in a.stats().posted[0].m)&&a.stats().posted[0].o==='https://
 const b=await mount('video');ok(b.nodes.get('picker-title').textContent==='영상 파일 선택'&&b.nodes.get('choose-label').textContent==='Drive에서 영상 선택','Video-specific title and action');
 b.nodes.get('cancel').events.click();ok(b.stats().closed===1&&b.stats().posted.length===0,'Cancel closes without selecting anything');
 const c=await mount('file',false);ok(c.nodes.get('state').dataset.state==='error'&&c.nodes.get('choose').disabled,'Unconfigured integration remains disabled');
+function authorize(m){
+ m.nodes.get('choose').onclick();
+ m.callbacks.oauth.callback({access_token:'fixture-only'});
+}
+const selected={action:'picked',docs:[{id:'clip'}]};
+const file=(mimeType='video/mp4')=>({ok:true,json:async()=>({id:'clip',mimeType,resourceKey:'resource_key'})});
+const pending=Promise.withResolvers();
+const d=await mount('video',true,{metadata:()=>pending.promise});
+authorize(d);
+const oldCallback=d.callbacks.picker,waiting=oldCallback(selected);
+await oldCallback({action:'cancel'});
+authorize(d);
+pending.resolve(file());
+await waiting;
+ok(!d.stats().posted.length&&d.stats().closed===0&&d.nodes.get('state').dataset.state==='busy','Late response after cancel cannot fill or close the next selection');
+await d.callbacks.picker(selected);
+ok(d.stats().posted.length===1&&d.stats().posted[0].m.url==='https://drive.google.com/file/d/clip/view?resourcekey=resource_key','Retry returns verified video and resource key');
+ok(d.stats().uploadViews===2&&a.stats().uploadViews===0,'Upload is available for videos only in this pair');
+const dup=await mount('video',true,{metadata:()=>file()});
+authorize(dup);
+await Promise.all([dup.callbacks.picker(selected),dup.callbacks.picker(selected)]);
+ok(dup.stats().posted.length===1&&dup.stats().metadataCalls===1,'Duplicate picks return exactly one result');
+let mime='image/png';
+const wrong=await mount('video',true,{metadata:()=>file(mime)});
+authorize(wrong);await wrong.callbacks.picker(selected);
+ok(!wrong.stats().posted.length&&!wrong.nodes.get('choose').disabled,'Wrong file type allows retry');
+mime='video/mp4';authorize(wrong);await wrong.callbacks.picker(selected);
+ok(wrong.stats().posted.length===1,'Correct type succeeds on retry');
+const fail=await mount('folder',true,{scriptFailure:true});
+ok(!fail.nodes.get('choose').disabled&&fail.nodes.get('state').dataset.state==='error','Network failure offers a reload action');
 console.log(count+' picker UI checks passed (mock browser/provider).');

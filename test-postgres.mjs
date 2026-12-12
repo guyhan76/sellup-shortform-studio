@@ -1,6 +1,6 @@
 // Destructive fixture reset is restricted to a disposable local CI database.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import postgres from 'postgres';
@@ -13,6 +13,41 @@ let checks=0;const ok=(condition,description)=>{assert.ok(condition,description)
 const userUrl=new URL(adminUrl);userUrl.username='studio_app';userUrl.password=appPassword;
 const env={...process.env,STUDIO_DB_MODE:'postgres',STUDIO_TEST_USE_POSTGRES:'1',STUDIO_DATABASE_URL:userUrl.toString(),STUDIO_DB_TEST_INSECURE:'1',NODE_ENV:'test',ADMIN_EMAIL:'admin@example.test',ADMIN_PASSWORD:pw};
 const procs=new Set();
+// Restore only the disposable test schema into a fresh DB inside this job's postgres:17 service.
+// Archive stays in memory. No production URI, passwords, rows or backup artifacts are exported.
+async function restoreDrill(){
+ const container=process.env.STUDIO_CI_CONTAINER;
+ if(!container&&!process.env.GITHUB_ACTIONS)return;
+ assert(process.env.GITHUB_ACTIONS==='true'&&/^[0-9a-f]{12,64}$/.test(container));
+ const run=(args,input)=>execFileSync('docker',['exec','-i','-u','postgres',container,...args],{input,timeout:20000});
+ const dbName='studio_restore_check';
+ const archive=run(['pg_dump','-Fc','--schema=studio_private','studio_ci']);
+ run(['createdb',dbName]);
+ run(['pg_restore','--exit-on-error','--single-transaction','-d',dbName],archive);
+ const url=new URL(adminUrl);url.pathname='/'+dbName;
+ const restored=postgres(url.toString(),{max:1,ssl:false});
+ try{
+  const snapshot=async connection=>{
+   const summary=[];
+   for(const table of ['installation','clients','contents','events','users','sessions','invites','audit','review_history','contracts','payments','performance']){
+    const [row]=await connection.unsafe("SELECT count(*) AS n, md5(string_agg(to_jsonb(t)::text,',' ORDER BY to_jsonb(t)::text)) AS digest FROM studio_private."+table+" t");
+    summary.push([table,Number(row.n),row.digest]);
+   }
+   return summary;
+  };
+  const original=await snapshot(root),copy=await snapshot(restored);
+  ok(JSON.stringify(original)===JSON.stringify(copy)&&copy.find(([k])=>k==='performance')[1]===1,'Twelve fixture tables match after pg_dump and isolated pg_restore');
+  const [acl]=await restored.unsafe("SELECT has_schema_privilege('anon','studio_private','USAGE') AS public_access,has_table_privilege('studio_app','studio_private.clients','SELECT') AS backend");
+  ok(!acl.public_access&&acl.backend,'Restored role separation');
+  await restored.begin(async q=>{
+   await q.unsafe('DELETE FROM studio_private.sessions');
+   await q.unsafe('UPDATE studio_private.invites SET used=1');
+   await q.unsafe("UPDATE studio_private.users SET active=0 WHERE role='client'");
+  });
+  const [row]=await restored.unsafe("SELECT (SELECT count(*) FROM studio_private.sessions)+(SELECT count(*) FROM studio_private.invites WHERE used=0)+(SELECT count(*) FROM studio_private.users WHERE role='client' AND active=1) AS remaining");
+  ok(Number(row.remaining)===0&&JSON.stringify(original)===JSON.stringify(await snapshot(root)),'Recovery quarantines sessions, invites and clients on the copy alone');
+ }finally{await restored.end({timeout:2});archive.fill(0)}
+}
 async function reset(){await root.unsafe('TRUNCATE studio_private.performance,studio_private.payments,studio_private.contracts,studio_private.review_history,studio_private.audit,studio_private.sessions,studio_private.invites,studio_private.users,studio_private.contents,studio_private.events,studio_private.clients RESTART IDENTITY')}
 async function stop(proc){if(proc&&proc.exitCode===null&&proc.signalCode===null){const done=new Promise(r=>proc.once('exit',r));proc.kill();await done}procs.delete(proc)}
 async function start(port){const base=`http://127.0.0.1:${port}`;const proc=spawn(process.execPath,['server.mjs'],{env:{...env,PORT:String(port),HOST:'127.0.0.1',APP_ORIGIN:base},stdio:['ignore','ignore','inherit']});procs.add(proc);for(let n=0;n<150;n++){try{if((await fetch(base+'/health')).ok)return {proc,base}}catch{}if(proc.exitCode!==null)throw Error('Postgres server exited');await new Promise(r=>setTimeout(r,50))}throw Error('Postgres server did not start')}
@@ -25,7 +60,8 @@ try{
  const grants=await root.unsafe("SELECT rolname, has_schema_privilege(rolname,'studio_private','USAGE') AS can_use, has_table_privilege(rolname,'studio_private.users','SELECT') AS can_read FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role','studio_app')");
  ok(grants.filter(x=>x.rolname!=='studio_app').length===3&&grants.filter(x=>x.rolname!=='studio_app').every(x=>!x.can_use&&!x.can_read),'API roles have no schema or users access');
  ok(grants.find(x=>x.rolname==='studio_app')?.can_read,'Dedicated backend role can access its data');
- for(const file of ['test.mjs','test-review.mjs','test-finance.mjs','test-studio-tools.mjs']){await reset();const r=spawnSync(process.execPath,[file],{env,stdio:'inherit',timeout:90000});assert.equal(r.status,0,`${file} failed on Postgres`);ok(true,`${file} existing suite passes with PostgreSQL`)}
+ for(const file of ['test.mjs','test-review.mjs','test-finance.mjs','test-studio-tools.mjs','test-workflow.mjs']){await reset();const r=spawnSync(process.execPath,[file],{env,stdio:'inherit',timeout:90000});assert.equal(r.status,0,`${file} failed on Postgres`);ok(true,`${file} existing suite passes with PostgreSQL`)}
+ await restoreDrill();
  await reset();let a=await start(4195),b=await start(4196);
  ok(Number((await root.unsafe("SELECT count(*) AS n FROM studio_private.users WHERE role='admin'"))[0].n)===1,'Two servers share one administrator');
  const ac=(await call(a,'login',{email:'admin@example.test',password:pw})).cookie;assert.ok(ac);

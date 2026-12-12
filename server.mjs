@@ -97,7 +97,10 @@ async function saveRecord(kind,f,u){const id=uid(f.id),old=await getRow(kind,id)
  if(kind==='clients'){
   const email=txt(f.email,254).toLowerCase(),name=txt(f.name,100),quota=f.quota;assert(name,'거래처명을 입력하세요.');assert(!email||emailOK(email),'이메일을 확인하세요.');assert(Number.isInteger(quota)&&quota>=0&&quota<=10000,'월 제작 수량을 확인하세요.');assert(typeof f.active==='boolean');
   const account=await db.prepare('SELECT email FROM users WHERE client_id=?').get(id);if(account&&account.email!==email)fail(409,'활성화된 고객 계정의 이메일은 이 화면에서 변경할 수 없습니다.');
-  x={...base,name,email,quota,active:f.active,instagram:url(f.instagram),target:txt(f.target),color:txt(f.color),raw:url(f.raw,'folder'),final:url(f.final,'folder')};
+  x={...base,name,email,quota,active:f.active,instagram:url(f.instagram),target:txt(f.target),color:txt(f.color),
+   // Older tabs may omit these admin-only fields. Only an explicit empty value clears one.
+   homepage:url(f.homepage??old?.homepage),intro:txt(f.intro??old?.intro,1000),tone:txt(f.tone??old?.tone,200),
+   reviewFolder:url(f.reviewFolder??old?.reviewFolder,'folder'),raw:url(f.raw,'folder'),final:url(f.final,'folder')};
   await db.prepare('INSERT INTO clients VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run(id,JSON.stringify(x),Date.now());if(old&&old.email!==email)await db.prepare('UPDATE invites SET used=1 WHERE client_id=?').run(id);
  }else{
   const clientId=uid(f.clientId),title=txt(f.title,200);assert(await getRow('clients',clientId),'거래처가 존재하지 않습니다.');assert(title,'제목을 입력하세요.');assert(typeof f.shared==='boolean');
