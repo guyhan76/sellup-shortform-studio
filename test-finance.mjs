@@ -21,10 +21,15 @@ try{await start();const a=(await call('login',{email:'admin@example.test',passwo
  ok((await call('drive-config',undefined,a)).body.enabled===true,'Admin can read public Picker configuration');
  const picker=await fetch(base+'/drive-picker',{headers:{Cookie:a}});ok(picker.status===200&&picker.headers.get('content-security-policy').includes('https://accounts.google.com/gsi/client'),'Google CSP scoped to admin Picker page');
  const main=await fetch(base+'/',{headers:{Cookie:a}});ok(!main.headers.get('content-security-policy').includes('accounts.google.com'),'Main page CSP remains strict');
+ ok(picker.headers.get('referrer-policy')==='strict-origin','Admin Picker sends origin only, not path or query');
+ ok(main.headers.get('referrer-policy')==='no-referrer','Main app keeps private referrer policy');
+ const deniedPicker=await fetch(base+'/drive-picker');ok(deniedPicker.status===401&&deniedPicker.headers.get('referrer-policy')==='no-referrer','Unauthenticated Picker denied without referrer exception');
+ const pickerScript=await fetch(base+'/drive-picker.js',{headers:{Cookie:a}});ok(pickerScript.headers.get('referrer-policy')==='no-referrer','Picker asset keeps default private referrer header');
  for(const id of ['a','b'])assert.equal((await call('clients',{id,name:id,email:id+'@example.test',quota:4,active:true},a)).status,200);
  const invite=async id=>{const inv=await call('invite',{clientId:id},a);return (await call('accept',{email:id+'@example.test',password:pwd,token:inv.body.url.split('=')[1]})).cookie};const ca=await invite('a'),cb=await invite('b');assert.ok(ca&&cb);
  ok((await call('drive-config',undefined,ca)).status===403,'Customer denied Picker credentials');
  ok((await fetch(base+'/drive-picker.js',{headers:{Cookie:ca}})).status===403,'Customer denied admin Picker code');
+ const customerPicker=await fetch(base+'/drive-picker',{headers:{Cookie:ca}});ok(customerPicker.status===403&&customerPicker.headers.get('referrer-policy')==='no-referrer','Customer denied Picker document and referrer exception');
  const contract={id:'contract-a',clientId:'a',month,quota:2,amount:100000,due:day,shared:true,note:'PRIVATE CONTRACT NOTE'};
  ok((await call('contracts',contract,a)).status===200,'Monthly contract created');
  ok((await call('contracts',{...contract,id:'duplicate'},a)).status===409,'Duplicate client/month rejected');

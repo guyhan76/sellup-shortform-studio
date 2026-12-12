@@ -144,6 +144,9 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET'&&(path==='/api/drive-config'||pickerAssets.has(path))){
    await db.transaction(async()=>requireAdmin(await requireUser(req)));
    if(path==='/api/drive-config'){json(res,200,driveConfig());return;}
+   // Google Picker requires a website-restricted key to receive the HTTPS origin.
+   // Send only the origin on the authenticated Picker document; keep no-referrer everywhere else.
+   if(path==='/drive-picker')res.setHeader('Referrer-Policy','strict-origin');
    if(path==='/drive-picker')res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' https://apis.google.com https://accounts.google.com/gsi/client https://www.gstatic.com; style-src 'unsafe-inline' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/ https://docs.google.com https://drive.google.com; connect-src 'self' https://accounts.google.com/gsi/ https://www.googleapis.com https://apis.google.com https://docs.google.com https://drive.google.com; img-src data: https://*.googleusercontent.com https://www.gstatic.com https://ssl.gstatic.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
    const [file,type]=pickerAssets.get(path);res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});res.end(readFileSync(resolve(ROOT,file)));return;
   }
