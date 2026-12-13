@@ -4,6 +4,7 @@ import {prepareReader,verifiedWheel,readPublicReel} from './instagram-reader.mjs
 
 const code='B23456789ab',link='https://www.instagram.com/reel/'+code+'/';
 const embed='https://www.instagram.com/p/'+code+'/embed/captioned/';
+const reelPlayer=link+'embed/';
 const media='https://sample.cdninstagram.com/clip.mp4';
 const track='https://sample.fbcdn.net/subtitle.vtt';
 const page=content=>new Response(content,{headers:{'content-type':'text/html'}});
@@ -16,7 +17,7 @@ let count=0;
 function pass(msg){console.log('PASS Instagram',++count,msg)}
 const calls=[];
 let reads=0;
-function request(first,second,metadata,download=video,input=link){
+function request(first,second,metadata,download=video,input=link,alternate=empty){
  calls.length=0;reads=0;
  return fetchReel(input,async(url,opts)=>{
   calls.push(url);
@@ -24,6 +25,7 @@ function request(first,second,metadata,download=video,input=link){
   assert.ok(!Object.keys(opts.headers).some(k=>/authorization|cookie/i.test(k)));
   if(url===link)return first();
   if(url===embed){assert.equal(opts.redirect,'manual');return second()}
+  if(url===reelPlayer){assert.equal(opts.redirect,'manual');return alternate()}
   assert.equal(opts.redirect,'error');
   if(url===track)return cc();
   assert.equal(url,media);return download();
@@ -49,9 +51,29 @@ const wrapped=()=>page('<script>window.unused({"contextJSON":'+JSON.stringify(JS
 assert.equal((await request(login,wrapped)).kind,'video');
 assert.deepEqual(calls,[link,embed,media]);
 pass('Inline embed is treated only as data');
+const native=()=>page('<meta property="og:url" content="'+reelPlayer+'">'+
+ '<video><source src="'+media+'"><track kind="captions" src="'+track+'"></video>');
+const localPlayer=await request(login,empty,model,video,link,native);
+assert.equal(localPlayer.kind,'transcript');assert.equal(localPlayer.spoken,'영상 대사');
+assert.deepEqual(calls,[link,embed,reelPlayer,track]);assert.equal(reads,0);
+pass('Exact Reel player after empty public embed supplies native captions before video');
+const redirect=location=>()=>new Response(null,{status:302,headers:{location}});
+assert.equal((await request(login,redirect(reelPlayer+'?tracking=removed'),model,video,link,()=>player(clip))).kind,'video');
+assert.deepEqual(calls,[link,embed,reelPlayer,media]);assert.equal(reads,0);
+pass('Same public player permalink redirect is restricted to this post and stripped of parameters');
+for(const target of [reelPlayer.replace(code,'another'),reelPlayer.replace('www.','user@www.'),embed,'/challenge/']){
+ await assert.rejects(request(login,redirect(target),model),/로그인/);
+ assert.deepEqual(calls,[link,embed]);assert.equal(reads,0);
+}
+for(const alt of [login,redirect(embed),()=>player({...clip,is_gated:true}),()=>new Response(null,{status:403}),
+ ()=>page('<meta property="og:url" content="'+reelPlayer.replace(code,'different')+'"><video src="'+media+'"></video>')]){
+ await assert.rejects(request(login,empty,model,video,link,alt),/로그인/);
+ assert.deepEqual(calls,[link,embed,reelPlayer]);assert.equal(reads,0);
+}
+pass('Stop at a mismatched, gated, redirected or denied alternate player');
 const publicShell=await request(login,empty,model);
 assert.equal(publicShell.caption,'공개 캡션');assert.equal(reads,1);
-assert.deepEqual(calls,[link,embed,media]);
+assert.deepEqual(calls,[link,embed,reelPlayer,media]);
 await assert.rejects(request(login,empty,undefined),/로그인/);
 assert.equal(reads,1);
 pass('Check anonymous availability on an empty public player, never follow the login URL');
@@ -71,7 +93,7 @@ for(const bad of [login,()=>player({...clip,shortcode:'different'}),()=>player({
  await assert.rejects(request(login,bad,model),e=>e.status===422&&e.message.includes('로그인')&&!/confidential/.test(e.message));
  assert.deepEqual(calls,[link,embed]);assert.equal(reads,0);
 }
-pass('Never follow a login or embed redirect or accept an unidentified player');
+pass('Never follow a login or foreign embed redirect or accept an unidentified player');
 for(const denied of [401,403,404,410,429].map(status=>()=>new Response('',{status})).concat([
  ()=>player({...clip,is_private:true}),()=>player({...clip,is_gated:true}),
  ()=>new Response(null,{status:302,headers:{location:'/challenge/'}})])){

@@ -70,7 +70,8 @@ function pageMedia(html,canonical,allowCards,embed=false){
  }
  let identified=false;
  if(info.get('og:url')){
-  try{identified=codeOf(info.get('og:url'))===code}catch{return {blocked:true}}
+  const target=info.get('og:url');
+  try{identified=!!(embed&&playerURL(target,canonical,code))||codeOf(target)===code}catch{return {blocked:true}}
   if(!identified)return {blocked:true};
  }
  let caption='',videoUrl,track,transcript;
@@ -142,6 +143,18 @@ function pageMedia(html,canonical,allowCards,embed=false){
   }
  }
  const unrelated=embed&&!identified&&(otherPost||info.has('og:video')||info.has('og:video:url')||info.has('og:video:secure_url'));
+ if(embed&&identified&&!otherPost&&!videoUrl){
+  // Only the single native public player on an identified embed can supply media.
+  const players=html.match(/<video\b/gi)?.length===1&&html.match(/<video\b[^>]*>[\s\S]*?<\/video\s*>/i);
+  if(players){
+   for(const [tag,name] of players[0].matchAll(/<(video|source|track)\b[^>]{0,16000}>/gi)){
+    const src=allowedMedia(tag.match(/\ssrc\s*=\s*["']([^"']+)["']/i)?.[1]);
+    if(name.toLowerCase()==='track'){
+     if(/\skind\s*=\s*["'](?:captions|subtitles)["']/i.test(tag))track??=src;
+    }else videoUrl??=src;
+   }
+  }
+ }
  return {caption,url:videoUrl,variants:[...versions],track,transcript,identified,blocked:unrelated};
 }
 async function limited(res,max){
@@ -227,21 +240,42 @@ async function instagramPage(page,fetcher,settings){
  stop('인스타그램에서 같은 게시물의 공개 페이지를 확인할 수 없습니다.');
 }
 // A public embed can be available independently of the regular anonymous page.
-// Request only this exact post. Do not follow redirects or take media from other posts.
-async function embeddedPost(page,fetcher,settings){
- const url='https://www.instagram.com/p/'+codeOf(page)+'/embed/captioned/';
- const res=await fetcher(url,{...settings,redirect:'manual',headers:{
-  Accept:'text/html','Accept-Language':'ko-KR,ko;q=0.9,en;q=0.7',
-  'User-Agent':'SellupShortformStudio/1.0 (public post preview)'
- }});
- if(!res.ok||!/^text\/html\b/i.test(res.headers.get('content-type')||'')){
-  await res.body?.cancel();
-  if(res.status===429)stop('인스타그램이 요청 횟수를 제한했습니다. 잠시 후 다시 시도하세요.');
-  return {blocked:true};
+// Accept embed redirects only for the identical post on Instagram. Discard
+// query parameters, never visit account pages, and bound this to two requests.
+function playerURL(raw,base,code){
+ if(!raw||raw.length>2048||/[\\\r\n\t]/.test(raw))return;
+ let u;
+ try{u=new URL(raw,base)}catch{return}
+ if(u.origin!=='https://www.instagram.com'||u.username||u.password)return;
+ const m=u.pathname.match(/^\/(?:[\w.]+\/)?(?:p|reel|reels)\/([\w-]+)\/embed\/(?:captioned\/?)?$/);
+ if(m&&m[1]===code)return u.origin+u.pathname;
+}
+async function embeddedPost(page,fetcher,settings,login){
+ const code=codeOf(page);
+ let url='https://www.instagram.com/p/'+code+'/embed/captioned/';
+ for(let step=0;step<2;step++){
+  const res=await fetcher(url,{...settings,redirect:'manual',headers:{
+   Accept:'text/html','Accept-Language':'ko-KR,ko;q=0.9,en;q=0.7',
+   'User-Agent':'SellupShortformStudio/1.0 (public post preview)'
+  }});
+  if(!res.ok||!/^text\/html\b/i.test(res.headers.get('content-type')||'')){
+   await res.body?.cancel();
+   if(res.status===429)stop('인스타그램이 요청 횟수를 제한했습니다. 잠시 후 다시 시도하세요.');
+   const next=playerURL(res.headers.get('location'),url,code);
+   if(!step&&[301,302,303,307,308].includes(res.status)&&next&&next!==url){url=next;continue}
+   return {blocked:true};
+  }
+  const html=(await limited(res,4000000)).toString('utf8');
+  if(loginPage(html)||deniedPage(html))return {blocked:true};
+  const post=pageMedia(html,page,false,true);
+  // A generic, public player shell sometimes contains no post at all.
+  if(!step&&login&&!post.blocked&&!post.identified&&!post.url&&!post.transcript&&!post.track){
+   url=page+'embed/';
+   continue;
+  }
+  return post;
  }
- const html=(await limited(res,4000000)).toString('utf8');
- if(loginPage(html)||deniedPage(html))return {blocked:true};
- return pageMedia(html,page,false,true);
+ return {blocked:true};
 }
 
 const loginPage=html=>/<title[^>]*>\s*(?:Login|Log in|로그인)\s*[•|·-]\s*Instagram/i.test(html);
@@ -260,7 +294,7 @@ async function publicPost(page,fetcher,settings,allowCards,reader){
  }
  if(!eligible||post.blocked||post.cards||post.url||post.track||post.transcript)return post;
  let embedded;
- try{embedded=await embeddedPost(page,fetcher,settings)}
+ try{embedded=await embeddedPost(page,fetcher,settings,login)}
  catch(e){
   if(post.caption)return post;
   if(e.status)throw e;

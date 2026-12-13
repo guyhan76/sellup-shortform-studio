@@ -46,9 +46,19 @@
 #cardTools .check{margin:10px 0}
 #captionProof:not([hidden]){display:flex;gap:10px;align-items:center;margin:10px 0}
 #captionPreview{width:90px;height:112px}
-#reference .upload{padding:18px;background:#f7f8fa;border:1px dashed #c9cdd3;border-radius:14px}
-#reference .upload input{border:0;background:transparent;padding:3px 0;font-weight:400}
-#reference input::file-selector-button{padding:10px 14px;border-radius:9px;background:white;border:1px solid #dce0e5;font:inherit;margin-right:10px}
+#reference .upload:not([hidden]){display:flex;position:relative;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:20px 14px;text-align:center;background:#f7f8fa;border:1px dashed #c9cdd3;border-radius:14px}
+#reference .upload input{position:absolute;inset:0;width:100%;height:100%;padding:0;margin:0;opacity:0;cursor:pointer}
+#reference .upload input::file-selector-button{cursor:pointer}
+#reference .pickFile{display:inline-flex;justify-content:center;align-items:center;min-width:108px;min-height:44px;padding:10px 20px;border-radius:10px;background:#000;color:#fff;font-weight:650}
+#reference .upload:focus-within .pickFile{outline:3px solid #ef7926;outline-offset:3px}
+#reference .upload:has(input:disabled) .pickFile{opacity:.45}
+#fileRow,#textImport>.muted,#cardInput>.muted{text-align:center}
+#reference .connections{justify-content:center}
+#tabCapture{margin-bottom:18px}
+#tabCapture .muted{margin:8px auto;max-width:38em}
+#tabCapture button{margin:3px}
+#sourcePanel:has(.reelRecovery) :is(#mediaStatus,#openOriginal){display:block;text-align:center}
+#sourcePanel:has(.reelRecovery) #openOriginal{line-height:44px}
 #reference .primary{padding-inline:24px}
 #preview{display:block;margin:12px auto;background:#181b20;max-height:325px;max-width:100%;border-radius:12px}
 #reference .row{align-items:end}
@@ -58,7 +68,7 @@
 #reelInput.reelRecovery{display:flex;flex-direction:column}
 #reelInput.reelRecovery #fileRow{order:-1;margin-top:10px}
 #reelInput.reelRecovery .upload[for="reelFile"]{border-color:#e49b67;background:#fff8f2}
-#reelInput.reelRecovery #reelFile::file-selector-button{background:#191b1e;color:white;border:0}
+#reelInput.reelRecovery #reelGuide{margin-bottom:0}
 #reelGuide{margin:6px 0;color:#50555b;line-height:1.55}
 #refCTA{min-height:62px}
 #refBody{font-weight:450}
@@ -154,11 +164,11 @@ main{max-width:890px}
     <button type="button" id="cancelImport" hidden>가져오기 취소</button>
    </div>
    <div id="textImport">
-     <label class="upload">자막·대본 파일 불러오기<input type="file" id="textFile" accept=".srt,.vtt,.txt"></label>
+     <label class="upload">자막·대본 파일 불러오기<span class="pickFile" aria-hidden="true">파일 선택</span><input type="file" id="textFile" accept=".srt,.vtt,.txt"></label>
      <p class="muted">SRT · VTT · TXT 파일은 이 기기에서 읽습니다.</p>
    </div>
     <button type="button" id="manualCards" hidden>카드 문구 직접 입력</button>
-    <label id="captionUpload" class="upload" hidden>캡션 캡처 (선택)<input id="captionFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
+    <label id="captionUpload" class="upload" hidden>캡션 캡처 (선택)<span class="pickFile" aria-hidden="true">파일 선택</span><input id="captionFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
   </div>
   <p id="mediaStatus" role="status"></p>
   <p id="textStatus" role="status"></p>
@@ -166,7 +176,15 @@ main{max-width:890px}
   <div id="reelInput">
 
    <div id="fileRow" hidden>
-    <label class="upload" for="reelFile"><span id="videoFileLabel">영상 첨부</span><input id="reelFile" type="file" accept="video/mp4,video/quicktime,video/webm,.mov,.m4v"></label>
+    <div id="tabCapture" hidden>
+     <button type="button" id="captureStart" class="primary" aria-describedby="captureHint">릴스 탭 녹화</button>
+     <p class="muted" id="captureHint">원본을 열고 개인정보를 가려 주세요. 릴스 탭과 오디오를 공유한 뒤 재생이 끝나면 공유를 중지하세요.</p>
+     <div id="captureActions" hidden>
+      <button type="button" class="primary" id="captureEnd">녹화 완료</button>
+      <button type="button" id="captureCancel">취소</button>
+     </div>
+    </div>
+    <label class="upload" for="reelFile"><span id="videoFileLabel">영상 첨부</span><span class="pickFile" aria-hidden="true">파일 선택</span><input id="reelFile" type="file" accept="video/mp4,video/quicktime,video/webm,.mov,.m4v"></label>
     <p id="reelGuide" hidden>화면 녹화 시 기기 소리를 포함해 주세요.</p>
     <p class="muted">최대 3분 · 120MB · 사용 권한이 있는 영상만 선택하세요.</p>
    </div>
@@ -181,7 +199,7 @@ main{max-width:890px}
    </div>
   </div>
   <section id="cardInput" hidden aria-label="카드뉴스 원본">
-    <label class="upload">카드이미지 첨부 · 최대 20장<input id="cardFiles" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>
+    <label class="upload">카드이미지 첨부 · 최대 20장<span class="pickFile" aria-hidden="true">파일 선택</span><input id="cardFiles" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>
    <p class="muted">JPG · PNG · WebP · 장당 12MB 이내</p>
    <div id="cardTools" hidden>
     <div class="split"><strong id="cardCount"></strong><button id="clearCards">사진 비우기</button></div>
