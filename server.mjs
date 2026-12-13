@@ -1,3 +1,5 @@
+import {timeline,teamAt,teamReport,currentMonth,updateTeam} from './account-team.mjs';
+import {clientFiles,fileCounts} from './client-files.mjs';
 import {documentAction,documentSummary,folderMap} from './script-documents.mjs';
 import {capture,decisionFor,summary,readBook,changeBook,scriptEditions} from './production.mjs';
 import http from 'node:http';
@@ -147,7 +149,9 @@ async function state(u){
  for(const c of clients){
   const acct=byClient.get(c.id),other=byEmail.get(c.email);
   const inviteIssue=acct?'':!emailOK(c.email)?'missing':other?.role==='admin'?'admin':other?'taken':'';
-  clientOutput.push({...c,access:acct?(acct.active?'active':'blocked'):'none',inviteIssue,inviteExpires:pendingById.get(c.id)||null});
+  const {privateFiles,...profile}=c;
+  const teamHistory=timeline(c);
+  clientOutput.push({...profile,teamHistory,team:teamAt(teamHistory,currentMonth()),fileCounts:fileCounts(c),access:acct?(acct.active?'active':'blocked'):'none',inviteIssue,inviteExpires:pendingById.get(c.id)||null});
  }
  const historySql='SELECT content_id,version,decision,feedback,ts FROM (SELECT h.content_id,h.version,h.decision,h.feedback,h.ts,h.id,ROW_NUMBER() OVER(PARTITION BY h.content_id ORDER BY h.id DESC) AS rn FROM review_history h) recent WHERE rn<=50 ORDER BY id DESC';
  const histories=await db.prepare(historySql).all(),byContent=new Map();
@@ -175,6 +179,14 @@ async function saveRecord(kind,f,u){const id=uid(f.id),old=await getRow(kind,id)
    kakaoId:txt(f.kakaoId??old?.kakaoId,100),companyAddress:txt(f.companyAddress??old?.companyAddress,300),taxInvoiceEmail,
    homepage:url(f.homepage??old?.homepage),intro:txt(f.intro??old?.intro,1000),tone:txt(f.tone??old?.tone,200),
    reviewFolder:url(f.reviewFolder??old?.reviewFolder,'folder'),raw:url(f.raw,'folder'),final:url(f.final,'folder')};
+  // Only the separate admin archive endpoint may mutate document records.
+  if(old?.privateFiles)x.privateFiles=old.privateFiles;
+  x.teamHistory=updateTeam(old,f.assignment);
+  if(f.assignment!==undefined)await audit(u,'assign_team',id,f.assignment.month);
+  if([x.raw,x.reviewFolder,x.final].some(Boolean)){
+   const folders=new Set((await db.prepare('SELECT payload FROM clients').all()).flatMap(r=>{const box=JSON.parse(r.payload).privateFiles;return [box?.folderId,box?.parentId]}).filter(Boolean));
+   if([x.raw,x.reviewFolder,x.final].some(link=>folders.has(link?.split('?')[0].split('/').at(-1))))fail(409,'거래처 서류 보관 폴더는 콘텐츠 폴더로 사용할 수 없습니다.');
+  }
   await db.prepare('INSERT INTO clients VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run(id,JSON.stringify(x),Date.now());if(old&&old.email!==email)await db.prepare('UPDATE invites SET used=1 WHERE client_id=?').run(id);
  }else{
   const clientId=uid(f.clientId),title=txt(f.title,200);assert(await getRow('clients',clientId),'거래처가 존재하지 않습니다.');assert(title,'제목을 입력하세요.');assert(typeof f.shared==='boolean');
@@ -210,7 +222,7 @@ async function saveRecord(kind,f,u){const id=uid(f.id),old=await getRow(kind,id)
    capture(x,old,f,old?reviewVersion(old):'');
   }else{const time=txt(f.time,5);assert(!time||/^([01]\d|2[0-3]):[0-5]\d$/.test(time),'시간을 확인하세요.');x={...base,clientId,title,type:select(f.type,eventTypes),date:date(f.date,true),time,shared:f.shared}}
   await db.prepare(`INSERT INTO ${kind} VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET shared=excluded.shared,payload=excluded.payload`).run(id,clientId,x.shared?1:0,JSON.stringify(x),Date.now());
- }await audit(u,old?'update_'+kind:'create_'+kind,id);delete x.scriptPair;
+ }await audit(u,old?'update_'+kind:'create_'+kind,id);delete x.scriptPair;delete x.privateFiles;
  if(x.production){x.productionToken=x.production.token;delete x.production}
  return x;
 }
@@ -320,6 +332,10 @@ const studioAssets=new Map([
 ]);
 const plannerOnly=new Set(['/studio-tools','/studio-tools.js','/reference.js','/link-tools.mjs']);
 const pickerAssets=new Map([
+ ['/client-files',['public/client-files.html','text/html; charset=utf-8']],
+ ['/client-files.js',['public/client-files.js','text/javascript; charset=utf-8']],
+ ['/client-file-formats.mjs',['public/client-file-formats.mjs','text/javascript; charset=utf-8']],
+ ['/client-file-drive.mjs',['public/client-file-drive.mjs','text/javascript; charset=utf-8']],
  ['/drive-sync',['public/drive-sync.html','text/html; charset=utf-8']],
  ['/drive-sync.js',['public/drive-sync.js','text/javascript; charset=utf-8']],
  ['/document-drive.mjs',['public/document-drive.mjs','text/javascript; charset=utf-8']],
@@ -372,8 +388,8 @@ const server=http.createServer(async(req,res)=>{
    }
    // Google Picker requires a website-restricted key to receive the HTTPS origin.
    // Send only the origin on the two authenticated Google popups.
-   if(path==='/drive-picker')res.setHeader('Referrer-Policy','strict-origin');
-   if(path==='/drive-picker')res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' https://apis.google.com https://accounts.google.com/gsi/client https://www.gstatic.com; style-src 'unsafe-inline' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/ https://docs.google.com https://drive.google.com; connect-src 'self' https://accounts.google.com/gsi/ https://www.googleapis.com https://apis.google.com https://docs.google.com https://drive.google.com; img-src 'self' data: https://*.googleusercontent.com https://www.gstatic.com https://ssl.gstatic.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+   if(path==='/drive-picker'||path==='/client-files')res.setHeader('Referrer-Policy','strict-origin');
+   if(path==='/drive-picker'||path==='/client-files')res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' https://apis.google.com https://accounts.google.com/gsi/client https://www.gstatic.com; style-src 'unsafe-inline' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/ https://docs.google.com https://drive.google.com; connect-src 'self' https://accounts.google.com/gsi/ https://www.googleapis.com https://apis.google.com https://docs.google.com https://drive.google.com; img-src 'self' data: https://*.googleusercontent.com https://www.gstatic.com https://ssl.gstatic.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
    const [file,type]=pickerAssets.get(path);res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});res.end(readFileSync(resolve(ROOT,file)));return;
   }
   if(req.method==='GET'&&(path==='/'||path==='/client'||path==='/demo')){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});res.end(html);return}
@@ -483,6 +499,8 @@ const server=http.createServer(async(req,res)=>{
    return {body:{ok:true},headers};
   }
   requireAdmin(u);
+  if(action==='team-report')return {body:teamReport(await state(u),f.month),headers};
+  if(action==='client-files')return {body:await clientFiles(db,f,u,{getRow,uid,fail,assert,txt,date,audit}),headers};
   if(action==='documents')return {body:await documentAction(db,f,u,{audit,getRow,uid,reviewVersion}),headers};
   if(action==='production')return {body:await productionAction(f,u),headers};
   if(action==='script-confirm')return {body:await confirmScripts(f,u),headers};

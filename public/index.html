@@ -59,6 +59,9 @@
 @media(max-width:460px){.portal-layout .portal-nav{display:flex;flex-wrap:wrap}.client-access .client-links .tiny{min-height:37px}.share-box{padding:12px}.share-box .cut-actions{gap:5px}.customer-share .row .tiny{padding-inline:10px}}
 .doc-sync{border-radius:12px;background:#f4f7fb;padding:10px 12px}.doc-sync .row{flex-wrap:wrap;gap:8px}.doc-sync small{display:block;color:#56647a;margin-top:6px}
 .form-grid input[readonly],.form-grid textarea[readonly]{background:#f6f7f9;color:#536174}
+.staff-box{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#f5f7fa;border-radius:10px;padding:11px 12px;flex-wrap:wrap;overflow-wrap:anywhere}.staff-box p{font-size:12px;color:#596476;line-height:1.8}.staff-box b{margin-left:4px;color:#202735}.staff-box a{white-space:nowrap}.owner-help{align-self:center;line-height:1.6}
+.team-menu{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:14px}.team-menu input,.team-menu select{width:auto;max-width:100%;min-width:0}.team-menu select{max-width:180px}
+.team-body{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:12px;margin-bottom:24px}.team-card{padding:18px;min-width:0;overflow-wrap:anywhere}.team-menu .tiny{min-height:36px}.team-nums{display:grid;gap:8px;margin-top:14px}.team-nums>div,.team-line{display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:center}.team-nums span{font-size:13px;color:#626e7d}.team-nums b{font-size:15px}.team-line{padding:15px 19px;border-top:1px solid #ecedf0;overflow-wrap:anywhere}.team-line p{margin-top:5px}.team-line b{font-size:14px}
 </style></head><body><div id="app"></div><dialog id="dlg"></dialog><div id="toast" class="toast" role="status"></div>
 <script>
 'use strict';
@@ -94,6 +97,9 @@ async function refresh(){
   history.replaceState(null,'',location.pathname);
  }
  render();
+ if(!demo&&data.user?.role==='admin'&&location.hash==='#clients'){
+  history.replaceState(null,'',location.pathname);navigate('clients');return;
+ }
  if(!demo&&data.user?.role==='admin'&&location.hash.startsWith('#production=')){
   const contentId=location.hash.slice(12);
   history.replaceState(null,'',location.pathname);
@@ -107,7 +113,7 @@ function driveLink(s,label='열기'){return s&&validDrive(s)?`<a class="secondar
 function webLink(s,label){const u=safeWeb(s);return u?`<a class="secondary tiny" href="${e(u)}" target="_blank" rel="noopener noreferrer">${e(label)} ${icon('arrow')}</a>`:''}
 const cn=x=>data.clients.find(c=>c.id===x)?.name||'미지정';const completed=x=>['납품 완료','게시 완료'].includes(x.stage);const tag=s=>`<span class="tag ${s==='납품 완료'||s==='게시 완료'||s==='승인'||s==='승인 완료'?'green':s==='고객 검수'||s==='수정 요청'?'orange':s==='편집'?'purple':s==='촬영'?'blue':''}">${e(s||'대기')}</span>`;
 function fmtDate(s){return s?e(s.slice(5).replace('-','.')):'미정'}
-function navigate(p){page=p;portalId=null;filterClient='';filterStage='';search='';render();window.scrollTo(0,0)}
+function navigate(p){showTeam=false;page=p;portalId=null;filterClient='';filterStage='';search='';render();window.scrollTo(0,0)}
 function button(label,action,cls='secondary',extra=''){return `<button type="button" class="${cls}" data-action="${action}" ${extra}>${label}</button>`}
 function metric(label,n,foot,ico){return `<div class="metric"><div class="metric-label">${e(label)} ${icon(ico)}</div><div class="metric-num">${e(n)}</div><div class="metric-foot">${e(foot)}</div></div>`}
 function studioNavigation(){
@@ -117,7 +123,7 @@ function studioNavigation(){
 }
 function navMarkup(mobile=false){return navs.map(([p,i,n])=>`<button class="${mobile?'':'nav-btn'} ${page===p?'active':''}" data-nav="${p}">${icon(i)}<span>${n}</span></button>`).join('')}
 function notice(){return demo?'<div class="notice">체험 모드 · 모든 데이터는 예시입니다. 수정은 현재 브라우저에만 저장되며 실제 고객이나 Drive에는 공유되지 않습니다.</div>':''}
-function render(){if(!data.user){renderAuth();return}if(data.user.role==='client'||portalId){renderPortal();return}const title=navs.find(n=>n[0]===page)?.[2]||'설정';$('#app').innerHTML=`<div class="shell"><aside><div class="brand">${logo()}<p class="small muted">SHORTFORM STUDIO</p></div><div class="nav"><div class="nav-label">WORKSPACE</div>${navMarkup()}${studioNavigation()}</div><div class="side-bottom">${button(icon('settings')+' 운영 설정','settings','nav-btn '+(page==='settings'?'active':''))}${demo?button(icon('logout')+' 예시 초기화','reset','nav-btn'):button(icon('logout')+' 로그아웃','logout','nav-btn')}<span class="small muted">관리센터 · v0.13.0</span></div></aside><main><header class="topbar"><div class="desktop-only muted small">워크스페이스 &nbsp;/&nbsp; <strong style="color:#222">${title}</strong></div><div class="mobile-only">${logo()}</div><div class="top-actions">${!demo?'<a class="secondary tiny" href="/studio-tools">기획·대본</a>':''}${button(icon('eye')+' 고객 미리보기','preview','secondary tiny',data.clients.length?'':'disabled')}<div class="avatar desktop-only" title="관리자">SL</div>${button(icon('settings'),'settings','secondary tiny mobile-only','aria-label="운영 설정"')}</div></header><div class="wrap">${notice()}${page==='dashboard'?dashboard():page==='contents'?contentsView():page==='clients'?clientsView():page==='schedule'?scheduleView():page==='drive'?driveView():page==='finance'?contractsView():settingsView()}</div></main></div><nav class="mobile-nav" aria-label="주요 메뉴">${navMarkup(true)}${demo?'':'<a href="/reports" aria-label="성과 보고서">'+icon('report')+'<span>성과</span></a>'}</nav>`}
+function render(){if(!data.user){renderAuth();return}if(data.user.role==='client'||portalId){renderPortal();return}const title=navs.find(n=>n[0]===page)?.[2]||'설정';$('#app').innerHTML=`<div class="shell"><aside><div class="brand">${logo()}<p class="small muted">SHORTFORM STUDIO</p></div><div class="nav"><div class="nav-label">WORKSPACE</div>${navMarkup()}${studioNavigation()}</div><div class="side-bottom">${button(icon('settings')+' 운영 설정','settings','nav-btn '+(page==='settings'?'active':''))}${demo?button(icon('logout')+' 예시 초기화','reset','nav-btn'):button(icon('logout')+' 로그아웃','logout','nav-btn')}<span class="small muted">관리센터 · v0.14.0</span></div></aside><main><header class="topbar"><div class="desktop-only muted small">워크스페이스 &nbsp;/&nbsp; <strong style="color:#222">${title}</strong></div><div class="mobile-only">${logo()}</div><div class="top-actions">${!demo?'<a class="secondary tiny" href="/studio-tools">기획·대본</a>':''}${button(icon('eye')+' 고객 미리보기','preview','secondary tiny',data.clients.length?'':'disabled')}<div class="avatar desktop-only" title="관리자">SL</div>${button(icon('settings'),'settings','secondary tiny mobile-only','aria-label="운영 설정"')}</div></header><div class="wrap">${notice()}${page==='dashboard'?dashboard():page==='contents'?contentsView():page==='clients'?clientsView():page==='schedule'?scheduleView():page==='drive'?driveView():page==='finance'?contractsView():settingsView()}</div></main></div><nav class="mobile-nav" aria-label="주요 메뉴">${navMarkup(true)}${demo?'':'<a href="/reports" aria-label="성과 보고서">'+icon('report')+'<span>성과</span></a>'}</nav>`}
 function header(title,desc,action='',label=''){return `<div class="pagehead"><div><h1>${title}</h1><p>${desc}</p></div>${action?button(icon('plus')+' '+label,action,'primary'):''}</div>`}
 function table(rows){return rows.length?`<div class="table-wrap mobile-table"><table><thead><tr><th>콘텐츠</th><th>거래처</th><th>진행 상태</th><th>납품일</th><th></th></tr></thead><tbody>${rows.map(c=>`<tr data-id="${e(c.id)}"><td class="title-cell"><button style="text-align:left;padding:0" data-action="edit-content" data-id="${e(c.id)}"><span class="cell-title">${e(c.title)}</span><span class="cell-sub">${e(c.type||'미분류')} · ${c.shared?'고객 공유':'내부 전용'}</span>${progressLine(c)}</button>${!demo?button('제작 이력','production','linkbutton',`data-id="${e(c.id)}"`):''}</td><td>${e(cn(c.clientId))}</td><td>${stageLabel(c)}</td><td>${fmtDate(c.due)}</td><td>${button(icon('chev'),'edit-content','textbutton',`data-id="${e(c.id)}" aria-label="${e(c.title)} 편집"`)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">등록된 콘텐츠가 없습니다.</div>'}
 function upcoming(rows){return rows.length?rows.map(v=>`<div class="event"><div class="datebox"><span>${e(v.date?.slice(5,7)||'')}</span><b>${e(v.date?.slice(8,10)||'–')}</b></div><div class="event-info"><strong>${e(v.title)}</strong><span class="small muted">${e(cn(v.clientId))} · ${e(v.time||'종일')}</span></div>${tag(v.type)}</div>`).join(''):'<div class="empty">예정된 일정이 없습니다.</div>'}
@@ -126,7 +132,7 @@ function opts(arr,val){return arr.map(x=>`<option ${x===val?'selected':''}>${e(x
 function clientOpts(val,all=false){return (all?'<option value="">전체 거래처</option>':'<option value="">거래처 선택</option>')+data.clients.map(c=>`<option value="${e(c.id)}" ${c.id===val?'selected':''}>${e(c.name)}</option>`).join('')}
 function filtered(){return data.contents.filter(c=>(!filterClient||c.clientId===filterClient)&&(!filterStage||c.stage===filterStage)&&(!search||`${c.title} ${cn(c.clientId)} ${c.hook||''}`.toLowerCase().includes(search.toLowerCase())))}
 function contentsView(){return `${header('콘텐츠 관리','기획부터 고객 검수와 납품까지 한 곳에서 관리합니다.','new-content','콘텐츠 등록')}<section class="panel"><div class="panel-header"><h2>전체 콘텐츠 <span class="muted small" id="count">${filtered().length}건</span></h2></div><div class="filters"><input aria-label="콘텐츠 검색" id="search" placeholder="제목·거래처 검색" value="${e(search)}"><select id="fc" aria-label="거래처 필터">${clientOpts(filterClient,true)}</select><select id="fs" aria-label="상태 필터"><option value="">전체 상태</option>${opts(stages,filterStage)}</select></div><div id="results">${table(filtered())}</div></section>`}
-function clientsView(){return `${header('거래처 관리','거래처 정보와 고객 전용 공유 공간을 관리합니다.','new-client','거래처 등록')}<div class="client-grid">${data.clients.map(c=>{const all=data.contents.filter(x=>x.clientId===c.id),done=all.filter(x=>actualDelivered(x)).length;return `<section class="panel client-card"><div class="row"><div class="avatar">${e(c.name.slice(0,2))}</div><span class="tag ${c.active!==false?'green':''}">${c.active!==false?'진행 중':'종료'}</span></div><div><h2>${e(c.name)}</h2><p class="small muted" style="margin-top:5px">${e(c.target||'타겟 정보 미등록')}</p></div>${c.homepage||c.instagram?`<div class="brand-summary">${webLink(c.homepage,'홈페이지')}${webLink(c.instagram,'인스타그램')}</div>`:''}<div class="progress-row"><div class="row"><span class="small muted">이번 달 납품</span><strong>${done} / ${Number(c.quota)||0}편</strong></div><div class="progress"><div style="width:${c.quota?Math.min(100,done/c.quota*100):0}%"></div></div></div>${clientControls(c,all)}</section>`}).join('')||'<div class="panel empty">첫 거래처를 등록해 주세요.</div>'}</div>`}
+function clientsView(){if(showTeam&&!demo)return teamView();return `${header('거래처 관리','거래처 정보와 고객 전용 공유 공간을 관리합니다.','new-client','거래처 등록')}${!demo?'<div class="team-menu">'+button('담당자별 실적','team-report','secondary')+'</div>':''}<div class="client-grid">${data.clients.map(c=>{const all=data.contents.filter(x=>x.clientId===c.id),done=all.filter(x=>actualDelivered(x)).length;return `<section class="panel client-card"><div class="row"><div class="avatar">${e(c.name.slice(0,2))}</div><span class="tag ${c.active!==false?'green':''}">${c.active!==false?'진행 중':'종료'}</span></div><div><h2>${e(c.name)}</h2><p class="small muted" style="margin-top:5px">${e(c.target||'타겟 정보 미등록')}</p></div>${c.homepage||c.instagram?`<div class="brand-summary">${webLink(c.homepage,'홈페이지')}${webLink(c.instagram,'인스타그램')}</div>`:''}<div class="progress-row"><div class="row"><span class="small muted">이번 달 납품</span><strong>${done} / ${Number(c.quota)||0}편</strong></div><div class="progress"><div style="width:${c.quota?Math.min(100,done/c.quota*100):0}%"></div></div></div>${clientControls(c,all)}</section>`}).join('')||'<div class="panel empty">첫 거래처를 등록해 주세요.</div>'}</div>`}
 function scheduleView(){const start=new Date(month.getFullYear(),month.getMonth(),1),end=new Date(month.getFullYear(),month.getMonth()+1,0),n=Math.ceil((start.getDay()+end.getDate())/7)*7;return `${header('통합 일정','미팅, 촬영, 검수, 납품 일정을 한눈에 확인합니다.','new-event','일정 등록')}<section class="panel"><div class="cal-head"><h2>${month.getFullYear()}년 ${month.getMonth()+1}월</h2><div class="row">${button(icon('left'),'prev-month','secondary tiny','aria-label="이전 달"')}${button('오늘','this-month','secondary tiny')}${button(icon('chev'),'next-month','secondary tiny','aria-label="다음 달"')}</div></div><div class="calendar">${['일','월','화','수','목','금','토'].map(d=>`<div class="weekday">${d}</div>`).join('')}${Array.from({length:n},(_,i)=>{const d=new Date(start);d.setDate(i-start.getDay()+1);const ds=dateStr(d);return `<div class="day ${d.getMonth()!==month.getMonth()?'inactive':''} ${ds===today?'today':''}"><span>${d.getDate()}</span>${data.events.filter(v=>v.date===ds).map(v=>button(e(v.time?v.time+' ':'')+e(v.title),'edit-event','',`data-id="${e(v.id)}" title="${e(v.title)}"`)).join('')}</div>`}).join('')}</div></section><section class="panel"><div class="panel-header"><h2>이번 달 일정 목록</h2></div><div class="panel-body">${upcoming(data.events.filter(v=>v.date?.startsWith(dateStr(start).slice(0,7))).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)))}</div></section>`}
 function folderWarning(c){
  const ids=[c.raw,c.reviewFolder,c.final].filter(x=>x&&validDrive(x,'folder')).map(x=>new URL(x).pathname.split('/').filter(Boolean).pop());
@@ -206,7 +212,9 @@ function shareStatus(c){
 function clientControls(c,all){
  const id=`data-id="${e(c.id)}"`;
  const count=all.filter(x=>x.shared).length;
- return `<div class="client-access"><div class="row"><b>공유 콘텐츠 ${count}편</b>${tag(shareStatus(c))}</div>
+ const files=c.fileCounts||{};
+ const countFiles=(files.business||0)+(files.proposal||0)+(files.contract||0);
+ return `${demo?'':`<div class="staff-box"><div><p>영업 <b>${e(c.team?.sales||'미지정')}</b></p><p>관리 <b>${e(c.team?.manager||'미지정')}</b></p></div><a class="secondary tiny" href="${filesLink(c.id)}">서류 관리 ${countFiles}건</a></div>`}<div class="client-access"><div class="row"><b>공유 콘텐츠 ${count}편</b>${tag(shareStatus(c))}</div>
  <div class="client-links">${!demo?button('고객 공유','invite','primary tiny',id):''}${button('미리보기','portal','secondary tiny',id)}${button('정보 수정','edit-client','secondary tiny',id)}
  ${c.access==='active'||c.access==='blocked'?button(c.access==='active'?'접근 차단':'접근 허용','access','secondary tiny',id):''}</div></div>`;
 }
@@ -323,6 +331,35 @@ function driveField(label,key,value,kind){return `<div class="drive-field">${fie
 function chooseDrive(b){if(demo){toast('체험판에서는 Google 계정에 연결하지 않습니다.');return}if(data.user?.role!=='admin'||portalId)return;const input=$('#modal-form')?.elements.namedItem(b.dataset.field);if(!input)return;const nonce=id();if(pickerWindow&&!pickerWindow.closed)pickerWindow.close();pickerWindow=window.open('/drive-picker#'+new URLSearchParams({nonce,kind:b.dataset.kind}),'studio-drive','popup,width=760,height=700');if(!pickerWindow){toast('브라우저 팝업 허용 후 다시 시도하세요.');return}pickerRequest={nonce,input,initial:input.value,kind:b.dataset.kind}}
 window.addEventListener('message',ev=>{const p=pickerRequest,m=ev.data;if(!p||ev.origin!==location.origin||ev.source!==pickerWindow||m?.type!=='studio-drive-selection'||m.nonce!==p.nonce||!p.input.isConnected||data.user?.role!=='admin'||portalId)return;if(!validDrive(m.url,['file','video'].includes(p.kind)?'file':p.kind)||!m.url){toast('Drive 링크를 확인해 주세요.');return}pickerRequest=null;if(p.input.value!==p.initial){toast('변경한 입력값을 유지했습니다. Drive에서 다시 선택하세요.');return}p.input.value=m.url;p.input.dispatchEvent(new Event('input',{bubbles:true}));toast('Drive 자료가 선택되었습니다. 저장해 주세요.')});
 function actualDelivered(x,m=today.slice(0,7)){return !!x.deliveredOn&&x.deliveredOn.startsWith(m+'-')}
+let showTeam=false,teamData,teamRole='sales',ownerFilter='',requestNo=0;
+async function loadTeam(month){
+ if(demo||page!=='clients'||portalId||data.user?.role!=='admin')return;
+ const request=++requestNo;
+ try{
+  const result=await api('team-report','POST',{month});
+  if(request!==requestNo||page!=='clients'||portalId||data.user?.role!=='admin')return;
+  teamData=result;showTeam=true;ownerFilter='';render();
+ }catch(e){toast(e.message)}
+}
+function teamView(){
+ const sales=teamRole==='sales',groups=sales?teamData.sales:teamData.managers;
+ const filtered=ownerFilter?groups.filter((g,i)=>String(i+1)===ownerFilter):groups;
+ const rows=teamData.rows.filter(x=>!ownerFilter||x[teamRole]===filtered[0]?.name);
+ const metric=(label,v)=>'<div><span>'+label+'</span><b>'+e(v)+'</b></div>';
+ const picker=groups.map((g,i)=>`<option value="${i+1}" ${ownerFilter===String(i+1)?'selected':''}>${e(g.name||'미지정')}</option>`).join('');
+ return `<div class="pagehead"><div><h1>담당자별 실적</h1><p>셀업랩스 내부용 · 적용월 기준</p></div>${button('거래처 목록','team-back','secondary')}</div>
+ <div class="team-menu"><input type="month" id="team-month" value="${e(teamData.month)}" aria-label="실적 월">
+ ${button('영업','team-sales',sales?'primary tiny':'secondary tiny')}${button('관리','team-management',sales?'secondary tiny':'primary tiny')}
+ <select id="team-filter" aria-label="담당자 선택"><option value="">전체 담당자</option>${picker}</select></div>
+ <p class="muted small" style="margin-bottom:14px">${sales?'계약월 기준 · 취소된 입금은 제외하며 해당 계약의 누적 입금액을 표시합니다.':'월 계약 편수와 해당 월에 실제로 납품한 편수를 비교합니다.'}</p>
+ <div class="team-body">${filtered.map(g=>`<section class="panel team-card"><div class="row"><h2>${e(g.name||'미지정')}</h2>${tag('거래처 '+g.count+'곳')}</div><div class="team-nums">
+ ${sales?metric('계약 '+g.contracts+'건',money(g.amount))+metric('입금액',money(g.paid))+metric('미수금',money(g.balance)):
+ metric('월 계약',g.quota+'편')+metric('실제 납품',g.delivered+'편')+metric('계약 미등록',(g.count-g.contracts)+'곳')}
+ </div></section>`).join('')}</div>
+ <section class="panel"><div class="panel-header"><h2>거래처별 내역</h2>${tag(rows.length+'곳')}</div>
+ ${rows.map(x=>`<div class="team-line"><div><b>${e(x.name)}</b><p class="small muted">영업 ${e(x.sales||'미지정')} · 관리 ${e(x.manager||'미지정')}</p></div>
+ <div class="small">${sales?(x.contracted?'계약 '+money(x.amount)+' · 입금 '+money(x.paid)+' · 미수 '+money(x.balance):'계약 미등록'):'납품 '+x.delivered+'편 · '+(x.contracted?'계약 '+x.quota+'편':'계약 미등록')}</div></div>`).join('')||'<div class="empty">해당 월의 거래처가 없습니다.</div>'}</section>`;
+}
 function contractsView(){const rows=(data.contracts||[]).filter(c=>c.month===financeMonth),sum=k=>rows.reduce((n,c)=>n+(Number(c[k])||0),0);return `${header('계약·정산','월별 제작 계약, 납품 수량과 수금 내역을 관리합니다.','new-contract','계약 등록')}<div class="filters"><label>계약월 <input id="finance-month" type="month" value="${e(financeMonth)}"></label></div><div class="metrics">${metric('계약 금액',money(sum('amount')),'월 합계','file')}${metric('입금액',money(sum('paid')),'실제 수금 기록','check')}${metric('미수금',money(sum('balance')),'미입금 잔액','clock')}${metric('납품 실적',sum('delivered')+' / '+sum('quota')+'편','실제 납품일 기준','film')}</div><div class="notice">금액은 부가세 포함 최종 청구 금액을 직접 입력합니다. 입금 등록·정정은 장부 기록이며 실제 결제 또는 환불이 아닙니다.</div>${rows.map(c=>`<section class="panel"><div class="panel-header"><div><h2>${e(cn(c.clientId))}</h2><span class="small muted">${e(c.month)} · 결제 예정 ${e(c.due)}</span></div>${tag(c.status)}</div><div class="panel-body stack"><div class="row"><strong>${c.delivered||0} / ${c.quota}편 납품</strong><span class="muted small">잔여 ${c.remaining||0}편${c.excess?' · 초과 '+c.excess+'편':''}</span></div><div class="progress"><div style="width:${c.quota?Math.min(100,(c.delivered||0)/c.quota*100):0}%"></div></div><div class="row"><span>계약 ${money(c.amount)}</span><strong>미수 ${money(c.balance)}</strong></div><div class="row" style="flex-wrap:wrap;justify-content:flex-start">${button('계약 수정','edit-contract','secondary tiny',`data-id="${e(c.id)}"`)}${button('입금 등록','record-payment','primary tiny',`data-id="${e(c.id)}" ${c.balance<=0?'disabled':''}`)}${button('입금 내역','payment-history','secondary tiny',`data-id="${e(c.id)}"`)}${c.shared?'<span class="small muted">고객 공유 중</span>':'<span class="small muted">내부 전용</span>'}</div></div></section>`).join('')||'<section class="panel empty">해당 월에 등록된 계약이 없습니다.</section>'}`}
 function editContract(cid){if(!data.clients.length){toast('거래처를 먼저 등록하세요.');navigate('clients');return}const c=(data.contracts||[]).find(x=>x.id===cid)||{id:id(),clientId:data.clients[0].id,month:financeMonth,quota:data.clients[0].quota,amount:0,due:today,shared:false,note:''};modal(cid?'계약 수정':'월별 계약 등록',`<div class="form-grid"><label>거래처<select name="clientId" required ${cid?'disabled':''}>${clientOpts(c.clientId)}</select>${cid?`<input type="hidden" name="clientId" value="${e(c.clientId)}">`:''}</label>${field('계약월','month',c.month,'month',cid?'readonly required':'required')}${field('계약 편수','quota',c.quota,'number','min="0" max="10000" required')}${field('최종 청구 금액(원)','amount',c.amount,'number','min="0" max="1000000000" step="1" required')}${field('결제 예정일','due',c.due,'date','required')}${area('내부 메모','note',c.note)}${check('계약 금액·납품·수금 요약을 해당 고객에게 공유','shared',c.shared)}</div>`,async f=>{const obj={id:c.id,...f,amount:Number(f.amount),quota:Number(f.quota),shared:f.shared==='on'};await financeSave('contracts',obj)})}
 async function financeSave(action,obj){if(demo){throw Error('계약·입금 기록은 로그인한 서버에서만 저장할 수 있습니다.')}await api(action,'POST',obj);await refresh();toast('기록을 저장했습니다.')}
@@ -331,8 +368,27 @@ function paymentHistory(cid){const rows=(data.payments||[]).filter(p=>p.contract
 function voidPayment(pid){const p=(data.payments||[]).find(x=>x.id===pid&&x.kind==='receipt');if(!p)return;const rid=id();$('#dlg').close();setTimeout(()=>modal('입금 기록 정정',`<p>${money(p.amount)} 입금 기록을 정정합니다. 실제 카드 취소·환불은 실행되지 않습니다.</p>${area('정정 사유','note','')}`,f=>financeSave('payment-void',{id:rid,contractId:p.contractId,ref:p.id,note:f.note}),'정정 기록'),0)}
 function portalContracts(c,rows){const list=(publicView().contracts||[]).filter(x=>x.clientId===c.id&&x.shared);return list.length?list.map(x=>{const delivered=rows.filter(y=>actualDelivered(y,x.month)).length;return `<section class="panel"><div class="panel-header"><h2>${e(x.month)} 계약 현황</h2>${tag(x.status)}</div><div class="panel-body stack"><div class="row"><span>공유 납품</span><strong>${delivered} / ${x.quota}편</strong></div><div class="row"><span>계약 금액</span><strong>${money(x.amount)}</strong></div><div class="row"><span>입금 확인</span><strong>${money(x.paid)}</strong></div><div class="row"><span>남은 결제 금액</span><strong>${money(x.balance)}</strong></div><p class="small muted">결제 예정일 ${e(x.due)} · 실제 납품일 및 공유 자료 기준</p></div></section>`}).join(''):'<section class="panel empty">공유된 계약 내역이 없습니다.</section>'}
 
+const filesLink=cid=>'/client-files#client='+encodeURIComponent(cid);
+const koreanMonth=()=>new Date(Date.now()+32400000).toISOString().slice(0,7);
+function teamFields(c,cid){
+ if(demo)return '';
+ const team=cid?c.team:{sales:'대표이사',manager:'대표이사'};
+ const names=new Set(['대표이사',...data.clients.flatMap(x=>(x.teamHistory||[]).flatMap(h=>[h.sales,h.manager])).filter(Boolean)]);
+ return `<div class="section-label span2">셀업랩스 담당자 <span class="client-private">관리자 전용</span></div>
+ ${field('영업담당자','salesOwner',team?.sales,'text','list="owner-list" maxlength="60" placeholder="미지정" autocomplete="off"')}
+ ${field('관리담당자','serviceOwner',team?.manager,'text','list="owner-list" maxlength="60" placeholder="미지정" autocomplete="off"')}
+ <datalist id="owner-list">${[...names].map(x=>'<option value="'+e(x)+'"></option>').join('')}</datalist>
+ ${field('담당자 적용월','ownerMonth',koreanMonth(),'month','min="'+koreanMonth()+'" required')}
+ <div class="small muted owner-help">한 사람이 겸할 수 있습니다. 동명이인은 구분해 입력하세요.</div>
+ ${cid?`<details class="span2 small"><summary>담당자 지정 이력</summary>${[...(c.teamHistory||[])].reverse().map(h=>`<p>${e(h.month)} · 영업 ${e(h.sales||'미지정')} · 관리 ${e(h.manager||'미지정')}</p>`).join('')}</details>`:''}
+ <div class="section-label span2">거래처 서류 <span class="client-private">관리자 전용</span></div>
+ <div class="span2 staff-box"><div class="small">사업자등록증 ${c.fileCounts?.business||0} · 제안서 ${c.fileCounts?.proposal||0} · 계약서 ${c.fileCounts?.contract||0}</div>
+ <button type="button" class="secondary tiny" id="save-files">저장 후 서류 등록</button></div>`;
+}
 function editClient(cid){
  const c=data.clients.find(x=>x.id===cid)||{id:id(),active:true,quota:10};
+ let openFiles=false;
+ const assigned=month=>(c.teamHistory||[]).reduce((a,t)=>t.month<=month&&t.month>=a.month?t:a,{month:'',sales:'대표이사',manager:'대표이사'});
  modal(cid?'거래처 정보 수정':'새 거래처 등록',`<div class="form-grid">
  ${field('거래처명','name',c.name,'text','required maxlength="100"')}${field('고객 로그인 이메일','email',c.email,'email','maxlength="254" autocomplete="off" '+(c.access==='active'||c.access==='blocked'?'readonly':''))}
  ${field('월 제작 수량','quota',c.quota,'number','min="0" max="10000" required')}<div class="client-active">${check('계약 진행 중','active',c.active)}</div>
@@ -342,6 +398,7 @@ function editClient(cid){
  ${field('카카오톡 ID','kakaoId',c.kakaoId,'text','maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false"')}
  ${field('세금계산서 전용 이메일','taxInvoiceEmail',c.taxInvoiceEmail,'email','maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false"')}
  <div class="span2">${field('회사 주소','companyAddress',c.companyAddress,'text','maxlength="300" autocomplete="off"')}</div>
+ ${teamFields(c,cid)}
  <div class="section-label span2">브랜드 가이드</div>
  ${field('홈페이지 URL','homepage',c.homepage,'url')}${field('인스타그램 URL','instagram',c.instagram,'url')}
  ${field('타겟·주제','target',c.target)}${field('브랜드 컬러','color',c.color)}
@@ -355,9 +412,28 @@ function editClient(cid){
  </div><p class="small muted">폴더는 관리자만 볼 수 있습니다. 개별 영상만 고객 이메일에 뷰어로 공유하세요.</p>`,async f=>{
   if(![f.raw,f.reviewFolder,f.final].every(url=>validDrive(url,'folder')))throw new Error('Google Drive 폴더 링크를 입력하세요.');
   if([f.instagram,f.homepage].some(url=>url&&!safeWeb(url)))throw new Error('HTTPS 링크를 입력하세요.');
-  await save('clients',{...c,...f,quota:Number(f.quota),active:f.active==='on'});
+  const {salesOwner,serviceOwner,ownerMonth,...profile}=f;
+  const prior=assigned(ownerMonth);
+  const assignment=!demo&&(!cid||prior.sales!==salesOwner||prior.manager!==serviceOwner)?
+   {sales:salesOwner,manager:serviceOwner,month:ownerMonth,version:c.teamHistory?.length}:undefined;
+  const redirect=openFiles;
+  await save('clients',{...c,...profile,assignment,quota:Number(f.quota),active:f.active==='on'});
+  if(redirect)location.assign(filesLink(c.id));
  });
  const form=$('#modal-form');
+ if(!demo){
+  const submit=form.querySelector('button[type=submit]');
+  $('#save-files').onclick=()=>{if(!submit.disabled){openFiles=true;form.requestSubmit();openFiles=false}};
+  const initial=assigned(koreanMonth());
+  let before=initial;
+  form.elements.ownerMonth.onchange=()=>{
+   const next=assigned(form.elements.ownerMonth.value);
+   for(const [key,role] of [['salesOwner','sales'],['serviceOwner','manager']]){
+    if(form.elements[key].value===before[role])form.elements[key].value=next[role];
+   }
+   before=next;
+  };
+ }
  const update=()=>{$('#folder-alert').textContent=folderWarning(Object.fromEntries(new FormData(form)))};
  form.addEventListener('input',update);update();
 }
@@ -507,13 +583,13 @@ function historyMarkup(c){return `<div class="stack">${(c.reviewHistory||[]).map
 async function copy(s){try{await navigator.clipboard.writeText(s);toast('링크를 복사했습니다.')}catch{const input=$('#dlg input[readonly]');if(input){input.focus();input.select();toast('선택된 링크를 복사하세요.')}else toast('복사하지 못했습니다.')}}
 function exportData(){const blob=new Blob([JSON.stringify({clients:data.clients,contents:data.contents,events:data.events,contracts:data.contracts||[],payments:data.payments||[]},null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='sellup-shortform-'+today+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 $('#dlg').addEventListener('close',()=>{if($('#dlg').open)return;pickerRequest=null;if(pickerWindow&&!pickerWindow.closed)pickerWindow.close();$('#dlg').innerHTML=''});
-document.addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b)return;if(b.dataset.nav){navigate(b.dataset.nav);return}const a=b.dataset.action,cid=b.dataset.id;switch(a){case'recover-admin':case'change-password':case'issue-recovery':accountDialog(a);break;case'drive-select':chooseDrive(b);break;case'new-contract':editContract();break;case'edit-contract':editContract(cid);break;case'record-payment':recordPayment(cid);break;case'payment-history':paymentHistory(cid);break;case'void-payment':voidPayment(cid);break;case'new-content':editContent();break;case'production':try{await openProduction(cid)}catch(err){toast(err.message)}break;case'edit-content':editContent(cid);break;case'new-client':editClient();break;case'edit-client':editClient(cid);break;case'new-event':editEvent();break;case'edit-event':editEvent(cid);break;case'preview':if(data.clients.length!==1){navigate('clients');toast('거래처에서 미리보기를 선택하세요.');break}
+document.addEventListener('click',async ev=>{const b=ev.target.closest('button');if(!b)return;if(b.dataset.nav){navigate(b.dataset.nav);return}const a=b.dataset.action,cid=b.dataset.id;switch(a){case'recover-admin':case'change-password':case'issue-recovery':accountDialog(a);break;case'drive-select':chooseDrive(b);break;case'new-contract':editContract();break;case'edit-contract':editContract(cid);break;case'record-payment':recordPayment(cid);break;case'payment-history':paymentHistory(cid);break;case'void-payment':voidPayment(cid);break;case'new-content':editContent();break;case'production':try{await openProduction(cid)}catch(err){toast(err.message)}break;case'edit-content':editContent(cid);break;case'team-report':await loadTeam(koreanMonth());break;case'team-back':navigate('clients');break;case'team-sales':case'team-management':teamRole=a==='team-sales'?'sales':'manager';ownerFilter='';render();break;case'new-client':editClient();break;case'edit-client':editClient(cid);break;case'new-event':editEvent();break;case'edit-event':editEvent(cid);break;case'preview':if(data.clients.length!==1){navigate('clients');toast('거래처에서 미리보기를 선택하세요.');break}
  case'portal':try{await showPortal(cid||data.clients[0]?.id)}catch(err){toast(err.message)}break;
  case'back-admin':previewData=null;portalId=null;render();break;case'portal-tab':portalTab=b.dataset.tab;render();break;case'view-script':showScript(cid);break;case'invite':shareDialog(cid);break;
  case'copy-message':await copyMessage();break;
  case'issue-invite':case'revoke-invite':await inviteAction(b,cid);break;
  case'fix-client':editClient(cid);break;
  case'select-public':$('#dlg').close();navigate('contents');filterClient=cid;render();break;case'access':{const c=data.clients.find(x=>x.id===cid);if(!c||demo)break;const active=c.access!=='active';modal(active?'고객 접근 허용':'고객 접근 차단',`<p>${e(c.name)} 고객 계정의 접근을 ${active?'허용':'차단'}합니다.${active?'':' 고객의 현재 로그인 세션도 종료됩니다. Google Drive 권한은 별도로 회수해야 합니다.'}</p>`,async()=>{await api('access','POST',{clientId:cid,active});await refresh();toast('고객 접근 권한을 변경했습니다.')},'확인');break;}case'copy-invite':await copy(b.dataset.url);break;case'prev-month':month.setMonth(month.getMonth()-1);render();break;case'next-month':month.setMonth(month.getMonth()+1);render();break;case'this-month':month=new Date(now.getFullYear(),now.getMonth(),1);render();break;case'close-dialog':$('#dlg').close();break;case'settings':navigate('settings');break;case'export':exportData();break;case'reset':modal('예시 초기화','<p>브라우저에 저장한 체험 데이터를 기본 예시로 되돌립니다.</p>',async()=>{data=seed();persistDemo();navigate('dashboard');toast('예시를 초기화했습니다.')},'초기화');break;case'logout':try{await api('logout','POST',{});data={clients:[],contents:[],events:[],user:null};portalId=null;render()}catch(err){toast(err.message)}break}});
-document.addEventListener('input',ev=>{if(ev.target.id==='search'){search=ev.target.value;$('#results').innerHTML=table(filtered());$('#count').textContent=filtered().length+'건'}});document.addEventListener('change',ev=>{if(ev.target.id==='finance-month'){financeMonth=ev.target.value||today.slice(0,7);render();return}if(ev.target.id==='fc'||ev.target.id==='fs'){filterClient=$('#fc').value;filterStage=$('#fs').value;$('#results').innerHTML=table(filtered());$('#count').textContent=filtered().length+'건'}});
+document.addEventListener('input',ev=>{if(ev.target.id==='search'){search=ev.target.value;$('#results').innerHTML=table(filtered());$('#count').textContent=filtered().length+'건'}});document.addEventListener('change',ev=>{if(ev.target.id==='team-month'){loadTeam(ev.target.value||koreanMonth());return}if(ev.target.id==='team-filter'){ownerFilter=ev.target.value;render();return}if(ev.target.id==='finance-month'){financeMonth=ev.target.value||today.slice(0,7);render();return}if(ev.target.id==='fc'||ev.target.id==='fs'){filterClient=$('#fc').value;filterStage=$('#fs').value;$('#results').innerHTML=table(filtered());$('#count').textContent=filtered().length+'건'}});
 (async()=>{if(demo){loadDemo();render()}else{try{if(location.hash.includes('invite='))renderAuth();else await refresh()}catch{renderAuth()}}})();
 </script></body></html>

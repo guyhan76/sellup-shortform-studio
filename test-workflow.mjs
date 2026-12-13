@@ -304,8 +304,79 @@ try{
   await edit({op:'restore',kind:'script',key:'script-1'});
   ok((await get('script-V3.0')).status==='pending'&&(await portal()).script==='고객 수정 반영 완료'&&(await get(pdf.key)).status==='saved'&&!JSON.stringify([await state(admin),await state(customer)]).includes('approvedFixture'),'Restore makes a private revision without disturbing approval or leaking documents');
  }
+ const fileApi=async(body,status=200)=>(await request(admin,'client-files',{clientId:basic.id,...body},status)).data;
+ const records=async()=>fileApi({op:'list'});
+ const monthKST=new Date(Date.now()+9*3600000).toISOString().slice(0,7);
+ {
+  const clientId=basic.id;
+  await request(customer,'client-files',{clientId,op:'list'},403);
+  await request(customer,'team-report',{month:monthKST},403);
+  await request(b,'client-files',{clientId,op:'prepare'},403);
+  await request('','client-files',{clientId,op:'list'},401);
+  const root='parentFixture',dir='archiveFixture';
+  const cert={op:'prepare',parentId:root,parentName:'예시 거래처',folderId:dir,fileId:'certFixture',
+   kind:'business',name:'비공개_사업자등록증.png',size:509,digest:'a'.repeat(64),day,memo:'내부 수신 메모'};
+  await fileApi({...cert,kind:'other'},400);
+  await fileApi({...cert,name:'중요.docx'},400);
+  await fileApi({...cert,name:'wrong.html'},400);
+  await fileApi({...cert,name:'wrong.png.exe'},400);
+  await fileApi({...cert,size:51*1024*1024},400);
+  await fileApi({...cert,folderId:'raw'},409);
+  await fileApi({...cert,day:'2026-02-30'},400);
+  const reserved=await fileApi(cert);
+  ok((await fileApi({...cert,fileId:'anotherFile'})).item.record===reserved.item.record&&reserved.counts.business===0,'Same file reuses reservation and interrupted upload is not counted');
+  await fileApi({...cert,clientId:'demo-b',fileId:'stray',folderId:'strayFolder'},409);
+  await fileApi({...cert,clientId:'demo-b',fileId:'stray',parentId:'anotherParent'},409);
+  await fileApi({clientId:'demo-b',op:'confirm',record:reserved.item.record},404);
+  function receipt({item,marker}){
+   const privacy={ownedByMe:true,shared:false,trashed:false,appProperties:{studioArchive:marker}};
+   const folder={...privacy,id:dir,name:'관리서류',mimeType:'application/vnd.google-apps.folder',parents:[root]};
+   const file={...privacy,id:item.id,parents:[dir],size:String(item.size),mimeType:item.mime,sha256Checksum:item.digest,
+    appProperties:{studioArchive:marker,record:item.record}};
+   return {op:'confirm',file,folder,record:item.record};
+  }
+  const ack=receipt(reserved);
+  await fileApi({...ack,folder:{...ack.folder,shared:true}},409);
+  await fileApi({...ack,file:{...ack.file,parents:['wrong']}},409);
+  await fileApi({...ack,file:{...ack.file,sha256Checksum:'b'.repeat(64)}},409);
+  await fileApi(ack);await fileApi(ack);
+  for(const [i,kind,name] of [[1,'proposal','제안.pptx'],[2,'contract','계약.pdf'],[3,'contract','재계약.hwpx']]){
+   const pending=await fileApi({...cert,fileId:'doc'+i,kind,name,digest:String(i).repeat(64)});
+   await fileApi(receipt(pending));
+  }
+  const snapshot=await records();
+  ok(snapshot.items.length===4&&snapshot.counts.business===1&&snapshot.counts.proposal===1&&snapshot.counts.contract===2,'Registration certificate, proposals and multiple contracts stored separately');
+  const change={op:'edit',record:ack.record,revision:2,day,memo:'보관 메모 수정'};
+  await fileApi(change);await fileApi(change,409);
+  await request(admin,'clients',{...detail,raw:folder(dir)},409);
+  await request(admin,'clients',{...detail,privateFiles:{items:[]},teamHistory:[]});
+  ok((await records()).items.find(x=>x.record===ack.record).memo===change.memo&&!(await fileApi({op:'list',clientId:'demo-b'})).items.length,'Client profile cannot overwrite archive or transfer files');
+  const first=(await profile()).teamHistory;
+  const assignment={sales:'영업테스트',manager:'관리테스트',month:monthKST,version:first.length};
+  await request(admin,'clients',{...detail,assignment});
+  await request(admin,'clients',{...detail,assignment},409);
+  const next=new Date(monthKST+'-01T00:00:00Z');next.setUTCMonth(next.getUTCMonth()+1);
+  const future=next.toISOString().slice(0,7);
+  await request(admin,'clients',{...detail,assignment:{...assignment,month:future,version:first.length+1,manager:'차기관리자'}});
+  await request(admin,'clients',{...detail,assignment:{...assignment,month:'2000-01',version:first.length+2}},400);
+  await request(admin,'contracts',{id:'monthly-team',clientId,month:monthKST,amount:900000,quota:8,shared:false,due:day});
+  const payment={id:'received-team',contractId:'monthly-team',amount:500000,date:day,method:'계좌이체'};
+  await request(admin,'payments',payment);
+  await request(admin,'payments',{...payment,amount:50000,id:'incorrect-team'});
+  await request(admin,'payment-void',{id:'void-team',ref:'incorrect-team',contractId:'monthly-team',note:'중복'});
+  const report=async month=>(await request(admin,'team-report',{month})).data;
+  const now=await report(monthKST),later=await report(future);
+  const seller=now.sales.find(g=>g.name===assignment.sales),manager=now.managers.find(g=>g.name===assignment.manager);
+  ok(seller.amount===900000&&seller.paid===500000&&seller.balance===400000&&seller.contracts===1&&manager.quota===8&&manager.delivered>=1,'Team report nets voided payments and counts actual deliveries');
+  ok(now.rows.find(r=>r.id===clientId).manager===assignment.manager&&later.rows.find(r=>r.id===clientId).manager==='차기관리자','Future assignment preserves prior month');
+  const exposed=JSON.stringify([await state(customer),await state(b),(await request(admin,'portal-preview',{clientId})).data]);
+  ok([dir,root,cert.name,cert.memo,change.memo,assignment.sales,assignment.manager,'teamHistory','fileCounts','certFixture'].every(v=>!exposed.includes(v)),'No archive, staff or team results in portal or preview');
+  const adminState=await state(admin);
+  ok(!JSON.stringify(adminState).includes('certFixture')&&adminState.clients.find(x=>x.id===clientId).fileCounts.contract===2,'Only document counts in dashboard and its export');
+ }
  await request(admin,'access',{clientId:basic.id,active:false});
  await stop();await start();admin=await login(env.ADMIN_EMAIL);
+ ok((await records()).items.length===4&&(await profile()).team.sales==='영업테스트','Client archive and team survive restart');
  const restored=(await archive()).find(x=>x.id===finalPair.id);
  ok(restored.planned.script===finalPair.script&&restored.original.spoken===pair.reference.spoken,'Both scripts survive edits and restart');
  const rebootBook=await loadBook();
