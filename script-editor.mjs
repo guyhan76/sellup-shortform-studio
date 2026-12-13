@@ -1,3 +1,4 @@
+import {selectHooks,checkOpening,checkBody,checkCTA} from './shortform-copy.mjs';
 import {actionIssues} from './quality.mjs';
 import {sameSubject} from './public/link-tools.mjs';
 
@@ -20,37 +21,40 @@ function coreSubject(raw,b){
  if(b.topic!==sameSubject&&b.topic.length<=35)return b.topic;
  return '';
 }
-function candidate(copy,reason,i){
- return {text:copy,reason,empathy:[5,4,4][i],benefit:[5,5,4][i],curiosity:[4,4,5][i],parts:{audience:'',gain:'',number:'',verb:''}};
-}
-// A conservative, editable consultation script if the returned draft drifts.
-// Never infer a procedure, diagnosis, offer or conversion channel from the reference.
+// This local edit is only used for the established expression/consultation case.
 function consultation(b){
- const topic=b.focus,short=b.duration===15,pair=b.presentation==='2인 대화형';
+ const topic=b.focus,pair=b.presentation==='2인 대화형',short=b.duration===15;
  const cost=/가격|비용|금액|견적/.test([b.reference.spoken,b.reference.subtitle,b.facts].join(' '));
+ const gains=cost?['총액','추가비','총비용']:['위치','고민 부위','표정 차이'];
+ const verbs=cost?['물어봐요','확인해요','따져요']:['짚어요','찾아봐요','비교해요'];
+ const proposals=gains.map((gain,i)=>{
+  const parts={audience:topic,gain,number:cost?'2가지':'2단계',verb:verbs[i]};
+  const text=topic+' '+gain+', '+parts.number+(cost?'만':'로')+' '+parts.verb;
+  return {text,parts,empathy:[5,4,4][i],benefit:[5,5,4][i],curiosity:[4,4,5][i],
+   reason:cost?'처음 듣는 금액과 실제 총액의 차이를 짚습니다.':'표정에 따라 신경 쓰이는 위치를 찾게 합니다.'};
+ });
+ const heads=selectHooks({headlines:proposals,recommended:0},2,topic);
+ const intro=cost?'이게 최종 금액인가요?':'웃을 때만 보이나요?';
+ const problem=cost?(short?'추가 비용이 헷갈리죠.':'처음 들은 가격만으론 어디까지 포함됐는지 모르죠.'):
+  (short?'어딘지 말하기 어렵죠.':'막상 어디가 신경 쓰이냐고 물으면 설명하기 어렵죠.');
+ const bridge=cost?'상담 때 이렇게 물어보세요.':'상담 전 거울을 보세요.';
  const answers=cost?[
-  short?'첫째, 내게 맞는 방법은 뭔가요?':'첫째, 표정을 풀어도 신경 쓰이는 이 선에는 어떤 관리 방법이 있나요?',
-  short?'둘째, 총 얼마인가요?':'둘째, 그 방법은 안내받은 금액에 추가 비용까지 합치면 총 얼마인가요?'
+  short?'첫째, 뭐가 포함되나요?':'첫째, 안내받은 금액에 어떤 관리가 포함되나요?',
+  short?'둘째, 총 얼마인가요?':'둘째, 제 경우에 추가되는 항목까지 합치면 총 얼마인가요?'
  ]:[
-  short?'첫째, 웃을 때 어느 쪽이 신경 쓰이나요?':'첫째, 웃을 때 어느 쪽 선이 신경 쓰이는지 거울로 짚어 보세요.',
-  short?'둘째, 표정을 풀어도 같은가요?':'둘째, 표정을 풀었을 때도 그 자리가 신경 쓰이는지 살펴보세요.'
+  short?'첫째, 웃고 선을 짚어요.':'첫째, 웃을 때 신경 쓰이는 선을 손으로 짚어 보세요.',
+  short?'둘째, 표정을 풀어 봐요.':'둘째, 표정을 풀어도 같은 자리가 신경 쓰이는지 살펴보세요.'
  ];
- const hook=cost?'가격만 보고 고르세요?':'웃을 때만 신경 쓰이세요?';
- const intro=short?hook:hook+(cost?' '+topic+'이 고민이라면 이렇게 물어보세요.':' 막상 상담할 땐 어디부터 말해야 할지 막막하죠.');
- const transition=cost?(short?'방법과 비용을 함께 비교하세요.':'그래야 내 고민에 맞는 방법과 실제 드는 비용을 함께 비교할 수 있어요.'):(short?'그 차이를 설명하세요.':'그 차이를 말하면 어떤 순간이 불편한지 구체적으로 전달할 수 있어요.');
- const heads=cost?[topic+'이 고민이라면 상담 때 2가지만 물어보세요',topic+' 관리, 가격부터 보셨다면 이 질문 2개',topic+' 상담 전 방법과 비용을 비교할 질문 2개']:
- [topic+' 상담 전 거울로 확인할 2가지',topic+' 고민, 표정 2개로 설명해 보세요',topic+' 어디가 고민인지 2단계로 짚어보세요'];
- const cta=cost?'어떤 표정에서 '+topic+'이 신경 쓰이는지 알려주시면 관리 방법과 비용을 상담해 드릴게요.':
-  '신경 쓰이는 표정을 알려주고 '+topic+' 관리 방법을 상담해 보세요.';
+ const body=pair?['[친구] '+intro,'[진행자] '+problem,'[진행자] '+bridge,
+  answers.map(s=>'[진행자] '+s).join('\n')+'\n[친구] '+(cost?'총액을 비교해 볼게.':'표정을 바꿔 볼게.')]:
+  [intro,problem,bridge,answers.join('\n')];
+ const cta=cost?'팔자주름이 신경 쓰이는 부위를 짚고 총비용을 상담해 보세요.':'어떤 표정에서 팔자주름이 보이는지 말하고 관리 방법을 상담해 보세요.';
+ checkBody(body);checkOpening(body[0],heads.headlines);
  return {
-  title:topic+(cost?' 상담에서 관리 방법과 비용을 함께 비교하는 법':' 상담에서 내 고민을 정확히 설명하는 법'),
-  target:topic+' 관리 상담을 앞둔 분',headlines:heads.map((h,i)=>candidate(h,
-   ['상담에서 바로 쓸 질문으로 시작합니다.','고객이 느끼는 막막함을 짚습니다.','비교할 기준을 먼저 보여줍니다.'][i],i)),
-  recommended:0,body:[pair?'[친구] '+hook:intro,answers.map(s=>pair?'[진행자] '+s:s).join('\n'),
-   pair?'[친구] '+(cost?'그럼 방법과 총액을 같이 적어봐야겠다.':'두 표정부터 보여줘야겠다.'):transition],
-  cta,caption:topic+(cost?'이 신경 쓰이는 순간을 설명하고 내게 맞는 관리 방법과 총비용을 함께 물어보세요.':' 상담에서 웃을 때와 무표정일 때의 차이를 설명해 보세요.')+'\n\n'+cta,
-  directions:cost?'거울 속 입가를 짚고 메모장에 관리 방법과 총비용을 두 줄로 적습니다.':'거울 앞에서 웃을 때와 표정을 풀었을 때를 차례로 보여줍니다.',
-  analysis:{hook:'원문의 '+topic+' 고민',need:cost?'관리 방법과 비용 비교':'상담 준비',transition:'고민에서 상담으로 연결',rhythm:'질문과 답변'},
+  title:topic+(cost?' 상담에서 총비용을 확인하는 법':' 상담에서 내 고민을 정확히 설명하는 법'),
+  target:topic+' 관리 상담을 앞둔 분',...heads,body,cta,caption:topic+(cost?' 상담에서 포함 항목과 총액을 확인하는 법':' 상담 전 거울로 위치를 확인하는 법')+'\n\n'+cta,
+  directions:cost?'상담 메모에 포함 항목과 총비용을 두 줄로 적습니다.':'거울 앞에서 웃을 때와 표정을 풀었을 때를 차례로 보여줍니다.',
+  analysis:{hook:'원문의 '+topic+' 고민',need:cost?'비용 확인':'상담 준비',transition:'고민에서 상담으로 연결',rhythm:'질문과 답변'},
   editorial:true,goal:b.goal
  };
 }
@@ -71,14 +75,17 @@ function prepare(raw,b,inspect){
   body={...body,solution:answers.join('\n')};
   if(design)design={...design,proof:answers.map(line=>line.replace(ordinal,'').slice(0,100))};
  }
- const heads=raw.headlines?.map(h=>({...h,text:h.copy?.trim()||h.text}));
+ const heads=raw.headlines?.map(h=>{
+  const {copy,...fields}=h;
+  return copy?.trim()?{...fields,text:copy.trim()}:fields;
+ });
  const p=inspect({...raw,body,design,headlines:heads},b);
  const n=card?p.quality.proof.length:answers.length;
  // Only change list counts, never prices, measurements, durations or verified facts.
  const align=s=>n?s.replace(count,(match,k,unit)=>quantity(k)===n?match:n+unit):s;
  if(!card){
   p.title=align(p.title);
-  p.headlines=p.headlines.map(h=>({...h,text:align(h.text)}));
+  checkBody(p.body);
   p.caption=align(p.caption);
  }
  const validCounts=s=>claims(s).every(v=>v===n);
@@ -89,22 +96,19 @@ function prepare(raw,b,inspect){
  if(!card&&answers.some((a,i)=>/^(첫째|둘째|셋째|넷째|다섯째)/.test(a)&&!a.startsWith(['첫째','둘째','셋째','넷째','다섯째'][i])))stop();
  if(!subject&&b.topic===sameSubject&&raw.subject)stop();
  if(subject&&!has(p.title,subject)&&!has(p.body.join(' '),subject))stop();
- const validHead=h=>validCounts(h.text)&&(!b.focus||has(h.text,b.focus))&&norm(h.text).length<=36&&
-  !/(댓글|구매|주문|상담 신청).{0,12}(남겨|하세요|해요|신청해)/.test(h.text);
- const options=p.headlines.map((h,i)=>({h,i})).filter(({h},i)=>validHead(h)&&p.headlines.findIndex(x=>norm(x.text)===norm(h.text))===i);
- if(!options.length)stop();
- const relevant=options.filter(({h})=>has(h.text,subject));
- const candidates=relevant.length?relevant:options;
- const preferred=candidates.find(({i})=>i===p.recommended)||candidates[0];
- const finalHeads=options.map(({h})=>h);
+ const selected=card?{headlines:p.headlines,recommended:p.recommended}:selectHooks(p,n,b.focus,subject);
+ if(!card){
+  checkOpening(p.body[0],selected.headlines);
+  checkCTA(p,b,p.quality.issues);
+ }
  const last=p.caption.split('\n').filter(l=>l.trim()&&!l.trim().startsWith('#')).at(-1)||'';
  if(actionIssues(p.cta,b.goal)||unverified(p.cta,b)||unverified(p.caption,b))stop();
- if(b.focus&&(!claims(preferred.h.text).length||!card&&answers.length<2&&claims(raw.headlines[p.recommended].copy).some(n=>n>1)))stop();
+ if(b.focus&&!card&&answers.length<2&&claims(p.headlines[p.recommended].text).some(n=>n>1))stop();
  if(b.goal==='상담'&&(norm(p.cta).length<13||/상담(?:을)?신청하세요$/.test(norm(p.cta))&&norm(p.cta).length<18))stop();
  if(p.quality.issues.some(s=>/본문의 전환 요청|마지막 친구|한 사람의 시연/.test(s)))stop();
  const caption=actionIssues(last,b.goal)?(p.caption.slice(0,p.caption.lastIndexOf(last)).trimEnd()+'\n'+p.cta).trim():p.caption;
  if(caption.length>2000||p.headlines.some(h=>h.text.length>200)||p.title.length>200)stop();
- return {title:p.title,headlines:finalHeads,recommended:finalHeads.indexOf(preferred.h),body:p.body,
+ return {title:p.title,...selected,body:p.body,
   target:p.target,analysis:p.analysis,cta:p.cta,caption,directions:p.directions,goal:b.goal};
 }
 export function finalizeScript(raw,b,inspect){

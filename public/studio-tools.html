@@ -134,7 +134,7 @@ main{max-width:890px}
 #speechCompare pre{font-size:14px}
 @media(max-width:520px){#archiveToggle{width:100%}#archive input{font-size:16px}}
 #reference #originalCopy label,#reference #reviseRow label{margin:14px 0}
-#reference :is(#refIntro,#refCTA,#refTransition,#refPost,#refBody,#originalCopy textarea){min-height:64px;font-weight:400;field-sizing:content}
+#reference :is(#refIntro,#refProblem,#refCTA,#refTransition,#refPost,#refBody,#originalCopy textarea){min-height:64px;font-weight:400;field-sizing:content}
 #sourcePanel .muted,#reelGuide{font-size:13px;color:#656b74}
 #sourcePanel p:empty{display:none}
 #moreSources[aria-expanded=true]{background:#f0f1f3}
@@ -307,12 +307,14 @@ main{max-width:890px}
   <div class="split"><h2>기획 대본</h2><button id="copyScript">대본 복사</button></div>
   <p id="refLabel"></p>
   <label>제목<input id="refTitle" maxlength="200"></label>
-  <label>헤더 · 헤드카피<input id="refHead" maxlength="200"></label>
+  <label>헤드카피 · 첫 3초<input id="refHead" maxlength="200"></label>
+  <p id="hookNote" role="status" hidden></p>
   <details id="alternatives"><summary>헤드카피 3개 비교</summary><div id="choices"></div></details>
   <h3>본문</h3>
   <label id="introRow">인트로<textarea id="refIntro" rows="2" maxlength="800"></textarea></label>
+  <label id="problemRow">문제 제기<textarea id="refProblem" rows="2" maxlength="800"></textarea></label>
+  <label id="transitionRow"><span id="transitionLabel">상품 전환</span><textarea id="refTransition" rows="2" maxlength="800"></textarea></label>
   <label><span id="bodyLabel">문제 해결</span><textarea id="refBody" rows="4" maxlength="800"></textarea></label>
-  <label id="transitionRow"><span id="transitionLabel">상품 전환</span><textarea id="refTransition" rows="3" maxlength="800"></textarea></label>
   <label>CTA · 행동 문구<textarea id="refCTA" rows="2" maxlength="400"></textarea></label>
   <label>캡션<textarea id="refPost" rows="4" maxlength="2000"></textarea></label>
   <details><summary>레퍼런스 분석 · 촬영과 편집</summary><div id="observations"></div></details>
@@ -338,4 +340,4 @@ main{max-width:890px}
   <label id="changesRow" hidden>수정 요청<textarea id="changes" maxlength="400" placeholder="첫 문장을 더 짧게, 시연 장면을 앞쪽으로"></textarea></label>
  </div>
  <label class="check" id="consentRow"><input type="checkbox" name="consent">입력 내용을 OpenAI로 전송하고 API 비용이 발생할 수 있음에 동의합니다.</label>
-</div></div><p id="aiStatus" class="muted"></p><button class="primary" type="submit" id="generatePlan">기획 초안 생성</button><div id="planFeedback" role="status"></div></form><section id="result" class="panel" hidden><h2>기획 초안 · 검토 후 저장</h2><p id="modeLabel"></p><div id="planQuality"></div><div id="planOutput"></div><label>제목<input id="draftTitle" maxlength="200"></label><label>후킹 문구<input id="draftHook" maxlength="2000"></label><label>기획 및 대본<textarea id="draftScript" rows="12" maxlength="20000"></textarea></label><label>게시 캡션<textarea id="draftCaption" maxlength="10000"></textarea></label><p>저장은 내부 전용 기획 상태로 등록합니다. 고객 공유는 콘텐츠 관리에서 별도로 선택하세요.</p><div class="row"><button class="primary" id="savePlan">내부 초안 저장</button><button id="revisePlan" hidden>AI로 다시 쓰기</button><button id="restorePlan" hidden>이전 초안 복원</button></div><p role="status" id="saveFeedback"></p></section></div></section></main><script type="module" src="/studio-tools.js"></script></body></html>
+</div></div><p id="aiStatus" class="muted"></p><button class="primary" type="submit" id="generatePlan">기획 초안 생성</button><div id="planFeedback" role="status"></div></form><section id="result" class="panel" hidden><h2>기획 초안 · 검토 후 저장</h2><p id="modeLabel"></p><div id="planQuality"></div><div id="planOutput"></div><label>제목<input id="draftTitle" maxlength="200"></label><label>헤드카피 · 첫 3초<input id="draftHook" maxlength="2000"></label><label>기획 및 대본<textarea id="draftScript" rows="12" maxlength="20000"></textarea></label><label>게시 캡션<textarea id="draftCaption" maxlength="10000"></textarea></label><p>저장은 내부 전용 기획 상태로 등록합니다. 고객 공유는 콘텐츠 관리에서 별도로 선택하세요.</p><div class="row"><button class="primary" id="savePlan">내부 초안 저장</button><button id="revisePlan" hidden>AI로 다시 쓰기</button><button id="restorePlan" hidden>이전 초안 복원</button></div><p role="status" id="saveFeedback"></p></section></div></section></main><script type="module" src="/studio-tools.js"></script></body></html>
