@@ -26,13 +26,13 @@ try{
  x=await call('contents','POST',{id:'content-a',clientId:'a',title:'First script',type:'노출형',stage:'고객 검수',shared:true,script:'saved script',note:'private note'},ac);assert.equal(x.status,200);
  const inv=await call('invite','POST',{clientId:'a'},ac),token=inv.body.url.split('=')[1];const bInv=await call('invite','POST',{clientId:'b'},ac),bToken=bInv.body.url.split('=')[1];
  const c=await call('accept','POST',{email:'a@example.test',password:clientPwd,token});assert.equal(c.status,200);
- x=await call('review','POST',{id:'content-a',reviewVersion:(await call('state','GET',undefined,c.cookie)).body.contents[0].reviewVersion,decision:'changes',feedback:'Please revise'},c.cookie);assert.equal(x.status,200);
+ x=await call('review','POST',{id:'content-a',clientId:'a',reviewVersion:(await call('state','GET',undefined,ac)).body.contents[0].reviewVersion,confirmed:true,via:'전화',decision:'changes',feedback:'Please revise'},ac);assert.equal(x.status,200);
  const recovery=(await call('issue-recovery','POST',{currentPassword:pwd},ac)).body.code;assert.ok(recovery);
  x=run('db-maintenance.mjs','backup',db,snap);ok(x.status===0,'Verified online backup while server is running');
  x=run('db-maintenance.mjs','backup',db,snap);ok(x.status===1,'Existing backup cannot be overwritten');
  await stop();await start(db);
  x=await call('state','GET',undefined,ac);ok(x.status===200&&x.body.clients.length===2&&x.body.contents[0].script==='saved script','Business records and administrator session survive restart');
- x=await call('state','GET',undefined,c.cookie);ok(x.status===200&&x.body.clients.length===1&&x.body.contents[0].feedback==='Please revise'&&!('note' in x.body.contents[0]),'Customer scope and review preserved across restart');
+ x=await call('state','GET',undefined,c.cookie);ok(x.status===200&&x.body.clients.length===1&&x.body.contents[0].stage==='수정 요청'&&!('feedback' in x.body.contents[0])&&!('note' in x.body.contents[0]),'Customer scope and read-only status preserved across restart');
  x=await call('access','POST',{clientId:'a',active:false},ac);assert.equal(x.status,200);
  await stop();
  x=run('db-maintenance.mjs','restore',snap,db);ok(x.status===1,'Restore refuses to overwrite live database');

@@ -64,7 +64,9 @@ try{
  let a=await activate('demo-a',basic.email);
  const b=await activate('demo-b','b@example.test');
  const ca=(await state(a)).clients[0];
- ok(ca.raw===detail.raw&&ca.final===detail.final&&['reviewFolder','homepage','tone','intro','target','color','instagram'].every(k=>!(k in ca)),'Only customer-facing folders reach the customer');
+ ok(['raw','final','reviewFolder','homepage','tone','intro','target','color','instagram','quota'].every(k=>!(k in ca)),'All folder links, internal profile and private terms excluded');
+ const decisionForItem=async (id,decision,feedback,reviewVersion,status=200)=>request(admin,'review',{id,clientId:basic.id,decision,feedback,via:'전화',confirmed:true,reviewVersion},status);
+ const activeToken=async id=>(await state(admin)).contents.find(c=>c.id===id).reviewVersion;
  const draft=(await request(admin,'plan',{mode:'rules',topic:'예시 머그',problem:'컵을 자주 바꾸시나요?',benefit:'두 가지 손잡이',goal:'저장',duration:30})).data;
  ok(draft.mode==='rules'&&draft.headlines.length===3&&draft.scenes.map(s=>s.end-s.start).join('/')==='3/5/3/12/7'&&draft.scenes.map(s=>s.role).join('/')==='인트로/문제 제기/상품 전환/문제 해결/CTA','Lecture draft uses 3 hooks and five timed scenes in order');
  const item={id:'film',clientId:basic.id,type:'매출전환형',title:'테스트',hook:draft.headlines[draft.recommended].text,
@@ -88,13 +90,15 @@ try{
  await request(admin,'contents',review);
  const first=(await state(a)).contents[0];
  ok(first.reviewUrl===review.reviewUrl&&!('note' in first)&&!('raw' in first)&&!('final' in first),'Review hides internal assets and notes');
- await request(a,'review',{id:item.id,reviewVersion:first.reviewVersion,decision:'changes',feedback:'첫 장면 교체'});
+ const firstToken=await activeToken(item.id);
+ await request(a,'review',{id:item.id,reviewVersion:firstToken,decision:'changes',feedback:'첫 장면 교체'},403);
+ await decisionForItem(item.id,'changes','첫 장면 교체',firstToken);
  const revision={...review,reviewUrl:clip('cut2')};
  await request(admin,'contents',revision);
  const second=(await state(a)).contents[0];
- await request(a,'review',{id:item.id,reviewVersion:first.reviewVersion,decision:'approve'},409);
- await request(a,'review',{id:item.id,reviewVersion:second.reviewVersion,decision:'approve'});
- ok((await state(a)).contents[0].reviewHistory.length===2,'Reapproval keeps both rounds and refuses stale approval');
+ await decisionForItem(item.id,'approve','승인',firstToken,409);
+ await decisionForItem(item.id,'approve','승인',await activeToken(item.id));
+ ok((await state(admin)).contents[0].reviewHistory.length===2&&!second.reviewHistory,'Reapproval keeps both rounds and refuses stale approval');
  const delivery={...revision,stage:'납품 완료',deliveredOn:day,final:clip('master')};
  await request(admin,'contents',delivery);
  await request(admin,'contents',{...delivery,stage:'게시 완료',published:'https://example.test/post'});
@@ -107,7 +111,7 @@ try{
  await stop();await start();
  a=await login(basic.email);admin=await login(env.ADMIN_EMAIL);
  const saved=(await state(a)).contents[0],result=(await request(a,report)).data;
- ok(saved.deliveredOn===day&&saved.final===delivery.final&&saved.reviewHistory.length===2,'Logout, restart and login preserve delivery and history');
+ ok(saved.deliveredOn===day&&saved.final===delivery.final&&!saved.reviewHistory&&(await state(admin)).contents[0].reviewHistory.length===2,'Logout, restart and login preserve delivery and private history');
  ok(result.count===1&&result.ratios.retention3s.value===71&&result.summary.orders===null,'Shared report persists and missing values stay unmeasured');
  await request(admin,'access',{clientId:basic.id,active:false});
  await request(a,report,undefined,401);
@@ -142,7 +146,7 @@ try{
  const getShared=async()=> (await state(customer)).contents.find(x=>x.id===identity.id);
  const put=async(args,status=200)=>request(admin,'production',{...identity,token:(await loadBook()).token,...args},status);
  const send=key=>put({op:'send',key,share:true});
- const reply=async(decision,feedback)=>request(customer,'review',{id:identity.id,reviewVersion:(await getShared()).reviewVersion,decision,feedback});
+ const reply=async(decision,feedback)=>decisionForItem(identity.id,decision,feedback,await activeToken(identity.id));
  await request(customer,'production',{...identity,op:'read'},403);
  await request(b,'production',{...identity,op:'note'},403);
  await request(admin,'production',{...identity,clientId:'demo-b',op:'read'},404);
@@ -151,7 +155,7 @@ try{
  await put({op:'send',key:'script-1',share:false},400);
  ok(!await getShared()&&(await loadBook()).pair.original.spoken===pair.reference.spoken,'Reference pair remains internal until the working copy is submitted');
  await send('script-1');
- const staleVersion=(await getShared()).reviewVersion;
+ const staleVersion=await activeToken(identity.id);
  const oldToken=(await loadBook()).token;
  await reply('changes','인트로 수정');
  await put({op:'draft',kind:'script',token:oldToken,title:'old',script:'old'},409);
@@ -161,7 +165,7 @@ try{
   const privateCheck=JSON.stringify(await getShared());
   ok(!privateCheck.includes('수정 대본 '+i)&&!privateCheck.includes('내부 전화 메모')&&!privateCheck.includes('비공개 메모')&&!privateCheck.includes('privateFilm')&&!privateCheck.includes('참조 메모'),'Private script revision '+i+' and manual feedback not exposed');
   await send('script-'+(i+1));
-  if(i===1)await request(customer,'review',{id:chain.id,reviewVersion:staleVersion,decision:'approve'},409);
+  if(i===1)await decisionForItem(chain.id,'approve','구 버전 확인',staleVersion,409);
   ok((await getShared()).progress.reviewKind==='script'&&(await getShared()).script==='수정 대본 '+i,'Submitted exact script revision '+i);
   await reply(i<3?'changes':'approve','대본 의견 '+i);
  }
