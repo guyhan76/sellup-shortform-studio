@@ -183,7 +183,7 @@ try{
    await p.locator('dialog').waitFor({state:'hidden'});
   };
   const back=async()=>{await page.getByRole('link',{name:/관리센터/}).click();await page.locator('.shell').waitFor()};
-  const edit=async()=>{await page.getByText(title,{exact:true}).click()};
+  const edit=async()=>{await page.locator('tr').getByText(title,{exact:true}).click()};
   await page.locator('#planClient').selectOption({label:clientName});
   for(const [key,value] of Object.entries({topic:title,problem:'매일 컵을 바꾸시나요?',benefit:'손잡이를 골라 사용'})){
    await page.locator('#planForm [name="'+key+'"]').fill(value);
