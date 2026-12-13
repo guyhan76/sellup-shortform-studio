@@ -102,4 +102,12 @@ const reply=rulePlan(brief({...input,goal:'댓글',offer:'달력'}));
 ok(reply.cta==='댓글에 ‘달력’ 남겨 주세요.'&&reply.scenes.at(-1).dialogue===reply.cta&&!reply.cta.includes('DM'),'Free CTA uses supplied keyword only and does not promise delivery');
 const updated=await paidFixture({caption:'가방 옆 칸이 좁다면?\n저장하세요.\n#캠핑'});
 ok(updated.caption==='가방 옆 칸이 좁다면?\n'+updated.cta+'\n#캠핑','CTA repair keeps existing caption and hashtags');
+const firstCar=brief({topic:'월 유지비 계산표',target:'첫차족',problem:'할부금만 계산하면 매달 나갈 돈을 놓쳐요.',benefit:'숨은 비용 확인',evidence:'보험료와 예상 정비비를 월 단위로 나눠서 할부금에 더해요.',goal:'저장'});
+const free=rulePlan(firstCar);
+ok(free.headlines[0].text==='첫차족, 숨은 비용 2개 찾기'&&free.headlines.every(h=>h.parts.number==='2개')&&free.scenes[3].subtitle==='보험료 · 예상 정비비'&&free.scenes[3].dialogue===firstCar.evidence,'Count only the two named expenses and keep the complete spoken explanation');
+ok(free.scenes[0].dialogue==='이 금액이 전부일까요?'&&!free.scenes[0].dialogue.includes('어떻게 가능'),'Cost hook asks the customer question');
+for(const [evidence,number] of [['1. 출입구\n2. 주차장\n3. 안내소','3개'],['비용\n비용','1가지'],['1,000원','1가지'],['','1가지']]){
+ const outline=rulePlan({...firstCar,evidence});
+ ok(outline.headlines.every(h=>h.parts.number===number&&!h.text.includes('1컷')),'Only distinct supplied items can increase the promise to '+number);
+}
 console.log(count+' AI fixture checks passed.');
