@@ -802,6 +802,33 @@ try{
   for(const stage of ['촬영','편집']){
    await edit();await field('stage').selectOption({label:stage});await save(page);
   }
+  const historyButton=page.locator('tr').filter({hasText:title}).getByRole('button',{name:'제작 이력'});
+  const dlg=page.locator('#dlg');
+  const work=op=>dlg.locator('[data-work="'+op+'"]');
+  const submitWork=async()=>{await dlg.locator('button[type=submit]').click();await dlg.locator('.cut-filter').waitFor()};
+  await historyButton.click();
+  await work('script').click();
+  await field('script').fill('수정 후 대본 '+width);
+  await field('memo').fill('고객 비공개');
+  await submitWork();
+  await dlg.locator('.compare summary').click();
+  ok((await dlg.locator('.compare .plus').innerText()).includes('수정 후 대본')&&await fits(page,'dialog'),width+' px first draft comparison and history fit');
+  await work('send').click();
+  await field('share').check();
+  await submitWork();
+  await dlg.locator('.dialog-foot [data-action=close-dialog]').click();
+  await customer.reload();
+  await customer.getByRole('button',{name:'검수하기'}).click();
+  ok((await customer.locator('#dlg').innerText()).includes('대본 1차 수정본')&&!(await customer.locator('body').innerText()).includes('고객 비공개'),width+' px exact script review and internal memo hidden');
+  await customer.locator('[name=decision]').selectOption('approve');
+  await save(customer);
+  await page.reload();await nav('contents');
+  await historyButton.click();
+  await work('video').click();
+  await field('url').fill('https://drive.google.com/file/d/initial-cut'+width+'/view');
+  await submitWork();
+  ok(await dlg.locator('[data-version="video-1"]').isVisible()&&await fits(page,'dialog'),width+' px video draft is linked before sharing');
+  await dlg.locator('.dialog-foot [data-action=close-dialog]').click();
   for(const round of [1,2]){
    await edit();
    await field('stage').selectOption({label:'고객 검수'});
@@ -826,6 +853,10 @@ try{
   await save(page);
   await customer.reload();
   await customer.getByRole('link',{name:/완성본/}).waitFor();
+  await historyButton.click();
+  await dlg.locator('[data-version="final-1"]').waitFor();
+  ok((await dlg.locator('[data-version="video-2"]').innerText()).includes('첫 화면 수정')&&await dlg.locator('.cut-ok').count()===2&&await fits(page,'dialog'),width+' px final video, approved script and previous feedback in one history');
+  await dlg.locator('.dialog-foot [data-action=close-dialog]').click();
   await page.goto(base+'/studio-tools#report');
   await page.locator('#insight').filter({hasText:/등록된 성과|콘텐츠·플랫폼/}).waitFor();
   ok(page.url()===base+'/reports'&&await page.locator('#metricForm').isVisible(),width+' px legacy report link opens independent reporting after authentication');

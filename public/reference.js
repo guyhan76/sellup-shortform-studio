@@ -1,5 +1,5 @@
 import {speechContext,sameSubject,parseReferenceLink,networks,transcriptText,stripTimestamps,pastedTranscript} from './link-tools.mjs';
-export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
+export function setupReferences({api,refreshArchive,addHistoryLink,getClient,legacyBusy}){
  const $=id=>document.getElementById(id);
  const val=id=>$(id).value.trim();
  const panel=$('reference');
@@ -89,6 +89,7 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
   $('planClient').disabled=busy||legacyBusy();
   $('refSave').disabled=busy||!!current?.saved;
   $('refConfirm').disabled=busy||!!current?.confirmed;
+  $('refConfirm').textContent=current?.series?.paired?'같은 콘텐츠에 수정본 저장':'레퍼런스·기획 대본 확정 저장';
   $('adaptScript').disabled=busy||!available;
   $('runRevision').disabled=busy||!available;
   $('extractReel').disabled=busy||!available||!media;
@@ -892,8 +893,8 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
   if(e.target!==$('extractOK'))$('extractOK').checked=false;
   if(e.target===$('refHead')||e.target===$('refIntro'))markChoice();
   if(step===3&&current?.saved&&fields.includes(e.target.id)){
-   current.saved=current.confirmed=false;current.id=crypto.randomUUID();
-   say('refSaved','수정한 대본은 새 내부 초안으로 저장됩니다.');controls();
+   current.saved=current.confirmed=false;
+   say('refSaved','수정본은 같은 콘텐츠의 제작 이력에 보관됩니다.');controls();
   }
  };
  const stars=n=>'★'.repeat(n)+'☆'.repeat(5-n);
@@ -963,10 +964,12 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
     refIntro:cards?'':plan.body[0],refProblem:cards?'':plan.body[1],refBody:cards?plan.body.map((v,i)=>(i+2)+'장 · '+v).join('\n\n'):plan.body[3],
     refTransition:cards?'':plan.body[2],refCTA:plan.cta,refPost:plan.caption};
    prior=current?{...current,values:read()}:null;
-   current={id:crypto.randomUUID(),plan,brief,values,client:{id:client.id,name:client.name},type:b.type,
+   const series=rewrite?current.series:{id:crypto.randomUUID()};
+   current={id:series.id,series,plan,brief,values,client:{id:client.id,name:client.name},type:b.type,
     link:rewrite?current.link:(src==='link'||src==='cards')&&loadedUrl?parseReferenceLink(loadedUrl)?.url||'':'',
     infoOnly:['metadata','caption'].includes(b.reference.kind),channel:b.channel,format:b.format,seconds:b.duration,saved:false};
    render();
+   if(!series.initial)series.initial={title:val('refTitle'),hook:val('refHead'),script:script(),caption:val('refPost')};
   });
  }
  $('adaptScript').onclick=()=>generate(false);
@@ -987,11 +990,19 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
   if(!current||current.confirmed||!confirmPair&&current.saved||getClient()?.id!==current.client.id)reason('거래처와 대본을 확인하세요.');
   if(!val('refTitle')||!val('refHead')||!val('refBody')||!val('refCTA')||(current.format!=='cardnews'&&(!val('refIntro')||!val('refProblem')||!val('refTransition'))))reason('제목과 대본을 확인하세요.');
   const {reference,goal,duration,format}=current.brief;
-  await api(confirmPair?'script-confirm':'contents',{id:current.id,clientId:current.client.id,type:current.type,stage:'기획',shared:false,
-   title:val('refTitle'),hook:val('refHead'),script:script(),caption:val('refPost'),
-   ...(confirmPair?{reference,goal,duration,format,link:current.link}:{})});
-  current.saved=true;current.confirmed=confirmPair;refreshArchive();
-  say('refSaved',confirmPair?'대본 보관함에 두 대본을 확정 저장했습니다. 고객에게 공유되지 않습니다.':'내부 기획으로 저장했습니다. 참고 원문은 저장하지 않았습니다.');
+  const series=current.series,linked=!!series.token;
+  const item={id:current.id,clientId:current.client.id,type:current.type,stage:'기획',shared:false,
+   title:val('refTitle'),hook:val('refHead'),script:script(),caption:val('refPost')};
+  let stored;
+  if(confirmPair&&!series.paired){
+   stored=await api('script-confirm',{...item,reference,goal,duration,format,link:current.link,initialPlan:series.initial,productionToken:series.token});
+   series.paired=true;
+  }else if(linked){
+   stored=await api('production',{...item,token:series.token,op:'draft',kind:'script'});
+  }else stored=await api('contents',{...item,initialPlan:series.initial});
+  series.token=stored.productionToken;current.saved=true;current.confirmed=!!series.paired;refreshArchive();
+  say('refSaved',linked&&stored.confirmedAt==null?'같은 콘텐츠에 내부 수정본을 저장했습니다.':confirmPair?'대본 보관함에 두 대본을 확정 저장했습니다. 고객에게 공유되지 않습니다.':'내부 기획으로 저장했습니다. 참고 원문은 저장하지 않았습니다.');
+  addHistoryLink($('refSaved'),current.id);
  })}
  $('refSave').onclick=()=>persist(false);
  $('refConfirm').onclick=()=>persist(true);
