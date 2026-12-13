@@ -159,7 +159,7 @@ try{
   await page.locator('.topbar a[href="/studio-tools"]').click();
   await page.locator('#reference').waitFor();
   ok(await page.locator('#reference').isVisible()&&await fits(page),width+' px reference-first studio');
-  ok(await page.locator('h1').innerText()==='기획·대본'&&await page.locator('#reports,#tabs,#basicMode,#refMode,#metricForm').count()===0&&!pageRequests.includes('/api/performance-report')&&!pageRequests.includes('/reports.js'),width+' px top shortcut opens only the planner');
+  ok(await page.locator('h1').innerText()==='기획 대본 만들기'&&await page.locator('#reports,#tabs,#basicMode,#refMode,#metricForm').count()===0&&!pageRequests.includes('/api/performance-report')&&!pageRequests.includes('/reports.js'),width+' px top shortcut opens only the planner');
   ok(await page.locator('[data-source]').count()===4&&await page.locator('#openTopic').isHidden()&&await page.locator('#reelUrl').isVisible(),width+' px one source row and no redundant mode switch');
   ok(await page.locator('#reelTextTitle,#reelInput #reelText').count()===0&&await page.getByText('대본 직접 입력',{exact:true}).count()===1&&
    await page.locator('#spoken').isHidden()&&await page.locator('#textFile').isHidden()&&await page.locator('#refCaption').isHidden()&&await page.locator('#importDrive').isHidden()&&
@@ -284,10 +284,16 @@ try{
   ok(!sourcePayload&&await fits(ref),width+' px no generation before consent');
   await el('adaptOK').check();await el('adaptScript').click();await el('refHead').waitFor();
   ok(!('question' in sourcePayload.reference)&&sourcePayload.reference.signal==='댓글'&&sourcePayload.reference.caption==='기존 캡션'&&sourcePayload.reference.slides.includes('첫 장')&&!sourcePayload.clientId&&(await el('refBody').inputValue()).includes('7장'),width+' px card source and target isolated');
-  ok(sourcePayload.route==='가상 경로'&&await el('refStyleRow').isHidden()&&await ref.getByText('수치 근거 확인').isVisible(),width+' px card review and route');
+  ok(sourcePayload.route==='가상 경로'&&await el('refStyleRow').isHidden()&&!await ref.getByText('수치 근거 확인').count()&&!await el('refQuality').count(),width+' px card route and internal diagnostics not displayed as homework');
   await ref.locator('#alternatives summary').click();
   await ref.locator('#choices button').first().click();
-  ok(await el('refQuality').getByText(/편집 전 원안/).isVisible(),width+' px changing head invalidates original advice');
+  ok(await el('refHead').inputValue()==='바쁜 아침'&&!await ref.getByText(/편집 전 원안|확인할 항목/).count(),width+' px editing a recommendation never shows stale issue lists');
+  await el('backToBrief').click();
+  const returnButton=el('adaptPanel').getByRole('button',{name:'작성된 기획 대본 보기'});
+  const makeBox=await el('adaptScript').boundingBox(),returnBox=await returnButton.boundingBox();
+  ok(Math.abs(makeBox.width-returnBox.width)<1&&Math.abs(makeBox.height-returnBox.height)<1&&returnBox.y-makeBox.y-makeBox.height>=10&&await fits(ref),width+' px equal-size script buttons with space');
+  await returnButton.click();
+  await el('refHead').waitFor();
   await el('refSave').click();
   await el('refSaved').filter({hasText:/내부 기획으로 저장/}).waitFor();
   ok(savePayload.clientId&&savePayload.shared===false&&savePayload.hook==='바쁜 아침'&&!JSON.stringify(savePayload).includes('기존 캡션')&&['【헤드카피】','【본문】','【행동문구】','8장'].every(s=>savePayload.script.includes(s))&&await fits(ref),width+' px three editable sections saved privately without source');
@@ -351,6 +357,29 @@ try{
   ok(sourcePayload.revision.body.includes('직접 쓴 인트로')&&sourcePayload.revision.title==='수정한 제목'&&sourcePayload.revision.caption==='수정한 캡션'&&await fits(ref),width+' px regenerate from edits without a mandatory instruction');
   await el('refRestore').click();await el('refSave').click();await el('refSaved').filter({hasText:'내부 기획으로 저장'}).waitFor();
   ok(savePayload.title==='수정한 제목'&&savePayload.caption==='수정한 캡션'&&['직접 쓴 인트로','【문제 해결】',fixture.body[1],'【상품 전환】',fixture.body[2],fixture.cta].every(s=>savePayload.script.includes(s))&&!savePayload.shared,width+' px restored script saved with all sections');
+  await ref.reload();
+  await el('planClient').selectOption({label:clientName});
+  await ref.locator('[data-source=text]').click();
+  await el('spoken').fill('얼굴 시술 전에 팔자주름 상담을 받고 싶어요.');
+  await el('refCaption').fill('댓글로 남기는 참고 문구');
+  await el('refNext').click();
+  ok(await el('refGoal').inputValue()==='상담',width+' px consultation intent supersedes purchase default');
+  await settings();await el('refGoal').selectOption('저장');await el('refFacts').fill('가상 자료');
+  await el('adaptOK').check();await el('adaptScript').click();await el('refHead').waitFor();
+  ok(sourcePayload.goal==='저장',width+' px explicit action takes priority');
+  await el('refTitle').fill('테스트 확정본 '+width);
+  await el('backToBrief').click();await el('spoken').fill('아직 각색하지 않은 편집 문장');
+  await el('adaptPanel').getByRole('button',{name:'작성된 기획 대본 보기'}).click();
+  await el('refConfirm').click();await el('refSaved').filter({hasText:'확정 저장했습니다'}).waitFor();
+  await ref.reload();
+  await el('planClient').selectOption({label:clientName});await el('archiveToggle').click();
+  await ref.locator('[data-filter=pair]').click();await el('archiveQuery').fill('팔자주름');
+  await el('archiveList').getByText('테스트 확정본 '+width).click();
+  ok((await el('archiveText').innerText()).includes(fixture.body[1])&&!(await el('archiveText').innerText()).includes('팔자주름'),width+' px saved final script retrieved after reload');
+  await el('viewOriginal').click();
+  ok((await el('archiveText').innerText()).includes('팔자주름')&&!(await el('archiveText').innerText()).includes('아직 각색하지')&&await fits(ref),width+' px source and generated copy stay bound across edits and reload');
+  await el('archiveQuery').fill('없는 문구 abcde');
+  ok(await el('archiveView').isHidden()&&!await el('archiveList').locator('button').count(),width+' px clear stale detail on search');
   await ref.reload();
   const youtube='https://www.youtube.com/shorts/Ab1_2-34567';
   const tiktok='https://www.tiktok.com/@sample/video/7123456789012345678';
@@ -684,6 +713,14 @@ try{
   ok(await el('speechSite').isHidden()&&await fits(ref),width+' px pasted original hides extra help');
   await ref.route('**/api/reference/connections',r=>r.fulfill({json:{supadata:true}}));
   const connectedFixture=async()=>{await lookupFixture();await el('speechHint').waitFor()};
+  await connectedFixture();await signInFixture();
+  await ref.route('**/api/reference/speech',route=>route.fulfill({json:{provider:'supadata',kind:'transcript',spoken:'얼굴 시술 전에 발자국 주름 비용을 상담해요.'}}),{times:1});
+  await el('loadReel').click();await el('spoken').waitFor();
+  ok((await el('spoken').inputValue()).includes('팔자주름')&&await el('refGoal').inputValue()==='상담'&&await el('speechCompare').isVisible(),width+' px automatic speech correction and consultation goal');
+  await ref.locator('#speechCompare summary').click();
+  ok((await el('rawSpeech').innerText()).includes('발자국 주름')&&await fits(ref),width+' px compare with unmodified transcription');
+  await el('restoreSpeech').click();
+  ok((await el('spoken').inputValue()).includes('발자국 주름')&&await el('speechCompare').isHidden(),width+' px reversible correction');
   await connectedFixture();await signInFixture();await el('loadReel').click();await el('spoken').waitFor();
   ok(speechCalls===1&&await el('spoken').inputValue()==='가상 음성 문구'&&await el('refSummary').innerText().then(s=>s.includes('짧은 대사'))&&
    !await el('voice').isChecked()&&!await el('adaptOK').isChecked()&&await fits(ref),width+' px short public speech is flagged and duplicate voice charges disabled');
@@ -711,6 +748,16 @@ try{
   ok(speechCalls===4&&await el('preview').isVisible()&&!await el('voice').isChecked()&&
    await el('refCaption').inputValue()==='영상에 딸린 공개 캡션'&&!await el('extractOK').isChecked()&&reads===1,
    width+' px video still available for optional frame analysis, no paid extraction');
+  const postURL=reel.replace('/reel/','/p/');
+  await connectedFixture();await el('reelUrl').fill(postURL);await signInFixture();
+  await el('loadReel').click();await el('reelGuide').waitFor();
+  ok(speechCalls===4&&await el('speechSite').isHidden()&&await el('switchCards').isVisible()&&await fits(ref),
+   width+' px restricted or unknown post does not send an album to a speech provider');
+  await ref.route('**/api/reference/link',r=>r.fulfill({contentType:response.headers.get('content-type'),body:bundledBody}),{times:1});
+  await el('loadReel').click();await el('spoken').waitFor({timeout:16000});
+  ok(speechCalls===5&&await el('reelUrl').inputValue()===postURL&&await el('spoken').inputValue()==='가상 음성 문구'&&
+   await el('refCaption').inputValue()==='영상에 딸린 공개 캡션'&&!await el('extractOK').isChecked(),
+   width+' px playable public post uses its Reel ID for speech and preserves the original post URL');
   await ref.close();
 
   await back();

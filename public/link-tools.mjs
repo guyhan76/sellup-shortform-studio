@@ -73,3 +73,18 @@ export function pastedTranscript(raw){
  if(lines.filter(l=>timestamp.test(l)).length<2)return '';
  return transcriptText(stripTimestamps(text),'txt');
 }
+
+// Keep the raw transcript intact for comparison. Only fix a close sound-alike
+// when the text also contains evidence of a facial concern.
+export const sameSubject='레퍼런스와 같은 주제';
+export function speechContext(ref){
+ const evidence=[ref.title,ref.publicTitle,ref.spoken,ref.subtitle,ref.slides,ref.caption].filter(Boolean).join('\n');
+ const skin=/팔자\s*주름|팔자\s*라인|쌩얼|생얼|민낯|입가|콧방울|피부|얼굴|볼륨|미간|시술|필러|리프팅|보톡스|노안|성형|주름\s*개선|인디[언안]\s*[밴벤]드/.test(evidence);
+ const spoken=ref.spoken||'';
+ const corrected=skin&&!/발바닥|발뒤꿈치|족적/.test(evidence)
+  ?spoken.replace(/(?:발자국?|팔짜|팔자국|팔자)\s*(?:주름|쥬름|쭈름)/g,'팔자주름'):spoken;
+ const main=[ref.title,ref.publicTitle,corrected,ref.subtitle,ref.slides].filter(Boolean).join('\n')||ref.caption||'';
+ const focus=/팔자\s*주름/.test(main)?'팔자주름':'';
+ const consult=/상담|진료|견적\s*문의/.test(evidence)||!!focus&&/시술|성형|피부과|병원|필러|리프팅|인디[언안]\s*[밴벤]드/.test(evidence);
+ return {corrected,focus,consult};
+}

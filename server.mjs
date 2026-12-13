@@ -1,5 +1,6 @@
 import http from 'node:http';
-import {adapt,extract,extractCards} from './reference.mjs';
+import {adapt,extract,extractCards,referenceBrief} from './reference.mjs';
+import {parseReferenceLink} from './public/link-tools.mjs';
 import {fetchReel,writeVideoWithCaption} from './reel-source.mjs';
 import {reelSpeech,speechReady} from './supadata.mjs';
 import {prepareReader,readPublicReel} from './instagram-reader.mjs';
@@ -100,7 +101,7 @@ async function state(u){
  const histories=admin?await db.prepare(historySql).all():await db.prepare(historySql).all(u.clientId);const byContent=new Map();
  for(const h of histories){const list=byContent.get(h.content_id)||[];list.push({version:h.version,decision:h.decision,feedback:h.feedback,ts:Number(h.ts)});byContent.set(h.content_id,list)}
  for(const c of clients){if(admin){const acct=byClient.get(c.id);clientOutput.push({...c,access:acct?(acct.active?'active':'blocked'):'none'})}else clientOutput.push({...pick(c,['id','name','quota']),raw:safeStoredDrive(c.raw,'folder'),final:safeStoredDrive(c.final,'folder')})}
- for(const c of contents){const x=admin?{...c}:pick(c,['id','clientId','title','type','stage','shoot','due','hook','script','caption','shared','review','feedback','published','deliveredOn']);if(!admin){x.reviewUrl=safeStoredDrive(c.reviewUrl,'file');if(['납품 완료','게시 완료'].includes(c.stage))x.final=safeStoredDrive(c.final,'file')}contentOutput.push({...x,reviewVersion:reviewVersion(c),reviewHistory:byContent.get(c.id)||[]})}
+ for(const c of contents){const x=admin?{...c}:pick(c,['id','clientId','title','type','stage','shoot','due','hook','script','caption','shared','review','feedback','published','deliveredOn']);if(!admin){x.reviewUrl=safeStoredDrive(c.reviewUrl,'file');if(['납품 완료','게시 완료'].includes(c.stage))x.final=safeStoredDrive(c.final,'file')}delete x.scriptPair;contentOutput.push({...x,reviewVersion:reviewVersion(c),reviewHistory:byContent.get(c.id)||[]})}
  return {...await financeState(db,u,contents),user:{role:u.role,clientId:u.clientId,email:u.email},clients:clientOutput,contents:contentOutput,events:admin?events:events.map(x=>pick(x,['id','clientId','title','type','date','time','shared']))};
 }
 const limits=new Map();function rate(req,scope){const key=scope+':'+req.socket.remoteAddress;const now=Date.now();if(limits.size>10000)for(const [k,v] of limits)if(v.until<now)limits.delete(k);if(limits.size>20000)fail(429,'잠시 후 다시 시도하세요.');let v=limits.get(key);if(!v||v.until<now){v={n:0,until:now+15*60e3};limits.set(key,v)}if(++v.n>20)fail(429,/^(reference|planning):/.test(scope)?'기획 요청이 많습니다. 잠시 후 다시 시도하세요.':'로그인 시도가 많습니다. 잠시 후 다시 시도하세요.')}
@@ -126,13 +127,58 @@ async function saveRecord(kind,f,u){const id=uid(f.id),old=await getRow(kind,id)
    const changed=!!old&&(reviewFields.some(k=>(old[k]||'')!==(x[k]||''))||!!old.final&&old.final!==x.final);
    const released=['승인 완료','납품 완료','게시 완료'];
    if(changed&&old&&released.includes(old.stage)&&released.includes(stage))fail(409,'승인된 대본 또는 영상이 변경되었습니다. 다시 검수 요청해 주세요.');
+   if(old?.scriptPair)x.scriptPair=old.scriptPair;
    const reset=stage==='고객 검수'&&(!old||old.stage!=='고객 검수'||changed||old.shared!==x.shared);
    if(reset||(changed&&old&&released.includes(old.stage))){x.review='대기';x.feedback=''}
    x.reviewVersion=reset||changed||!old||old.shared!==x.shared||old.stage!==stage?rand():reviewVersion(old);
   }else{const time=txt(f.time,5);assert(!time||/^([01]\d|2[0-3]):[0-5]\d$/.test(time),'시간을 확인하세요.');x={...base,clientId,title,type:select(f.type,eventTypes),date:date(f.date,true),time,shared:f.shared}}
   await db.prepare(`INSERT INTO ${kind} VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET shared=excluded.shared,payload=excluded.payload`).run(id,clientId,x.shared?1:0,JSON.stringify(x),Date.now());
- }await audit(u,old?'update_'+kind:'create_'+kind,id);return x;
+ }await audit(u,old?'update_'+kind:'create_'+kind,id);delete x.scriptPair;return x;
 }
+// One immutable private pair per content. The public script can change independently.
+const scriptFields=['title','hook','script','caption'];
+async function confirmScripts(f,u){
+ const id=uid(f.id),clientId=uid(f.clientId);
+ const old=await getRow('contents',id);
+ const planned={title:txt(f.title,200),hook:txt(f.hook,2000),script:txt(f.script,20000),caption:txt(f.caption,10000)};
+ assert(planned.title&&planned.hook&&planned.script&&f.shared===false&&f.stage==='기획');
+ const saved=referenceBrief({reference:f.reference,topic:'원문 보관',type:f.type,goal:f.goal,duration:f.duration,format:f.format});
+ const link=f.link?parseReferenceLink(f.link)?.url:'';
+ assert(!f.link||link,'원본 주소를 확인하세요.');
+ const pair={original:saved.reference,link,planned,goal:saved.goal,duration:saved.duration,format:saved.format};
+ if(old){
+  if(old.clientId!==clientId||old.shared||old.stage!=='기획'||old.type!==f.type||
+     scriptFields.some(k=>old[k]!==planned[k]))fail(409,'저장된 기획이 변경되었습니다. 새 초안으로 저장하세요.');
+  if(old.scriptPair){
+   const {confirmedAt,...existing}=old.scriptPair;
+   if(JSON.stringify(existing)!==JSON.stringify(pair))fail(409,'이미 확정한 대본입니다.');
+   return {confirmedAt};
+  }
+ }else{
+  await saveRecord('contents',{id,clientId,...planned,type:f.type,shared:false,stage:'기획'},u);
+ }
+ const row=old||await getRow('contents',id);
+ const confirmedAt=Date.now();
+ row.scriptPair={...pair,confirmedAt};
+ await db.prepare('UPDATE contents SET payload=? WHERE id=? AND client_id=? AND shared=0').run(JSON.stringify(row),id,clientId);
+ await audit(u,'confirm_scripts',id);
+ return {confirmedAt};
+}
+
+async function scriptArchive(f){
+ const clientId=uid(f.clientId);
+ assert(await getRow('clients',clientId),'거래처가 존재하지 않습니다.');
+ const rows=await db.prepare('SELECT created,payload FROM contents WHERE client_id=? ORDER BY created DESC').all(clientId);
+ const items=[];
+ for(const row of rows){
+  const c=JSON.parse(row.payload);
+  if(c.clientId!==clientId)continue;
+  if(c.scriptPair)items.push({id:c.id,...c.scriptPair});
+  else if(c.script||c.hook)items.push({id:c.id,created:Number(row.created),planned:pick(c,scriptFields)});
+ }
+ return {clientId,items:items.sort((a,b)=>(b.confirmedAt||b.created)-(a.confirmedAt||a.created))};
+}
+
 const html=readFileSync(resolve(ROOT,'public','index.html'));
 const driveConfig=()=>{
  const {GOOGLE_PICKER_CLIENT_ID:clientId='',GOOGLE_PICKER_API_KEY:apiKey='',GOOGLE_PICKER_APP_ID:appId=''}=process.env;
@@ -297,6 +343,8 @@ const server=http.createServer(async(req,res)=>{
    const decision=select(f.decision,['approve','changes']),feedback=txt(f.feedback,3000);assert(decision!=='changes'||feedback,'수정 요청 내용을 입력해 주세요.');c.review=decision==='approve'?'승인':'수정 요청';c.stage=decision==='approve'?'승인 완료':'수정 요청';c.feedback=feedback;c.reviewVersion=version;await db.prepare('UPDATE contents SET payload=? WHERE id=? AND client_id=? AND shared=1').run(JSON.stringify(c),cid,u.clientId);await db.prepare('INSERT INTO review_history(content_id,version,decision,feedback,ts) VALUES(?,?,?,?,?)').run(cid,version,decision,feedback,Date.now());await audit(u,'review_'+decision,cid,feedback);return {body:{ok:true},headers};
   }
   requireAdmin(u);
+  if(action==='script-confirm')return {body:await confirmScripts(f,u),headers};
+  if(action==='script-archive')return {body:await scriptArchive(f),headers};
   if(action==='performance')return {body:await saveMetric(db,f,u,getRow,audit),headers};
   if(['contracts','payments','payment-void'].includes(action))return {body:await financeAction(db,action,f,u,audit),headers};
   if(['clients','contents','events'].includes(action)){return {body:await saveRecord(action,f,u),headers}}
