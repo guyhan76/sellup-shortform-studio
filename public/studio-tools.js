@@ -182,6 +182,10 @@ $('savePlan').addEventListener('click',async()=>{
 
 function addHistoryLink(target,id){
  const a=document.createElement('a');a.href='/#production='+encodeURIComponent(id);a.textContent='제작 이력 열기 ↗';a.target='_blank';a.rel='noopener';target.append(' ',a);
+ const client=activeClient;
+ const drive=node('button','대본 자동 저장 ↗');
+ drive.type='button';drive.onclick=()=>window.open('/drive-sync#client='+encodeURIComponent(client),'_blank','noopener');
+ target.append(' ',drive);
 }
 
 let generation=0,archiveItems=[],filter='all',viewing=null;

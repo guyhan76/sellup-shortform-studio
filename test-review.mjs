@@ -28,7 +28,9 @@ try{
  const record=patch=>call('review',{id:'p',clientId:'a',via:'이메일',confirmed:true,decision:'approve',feedback:'Approved',...patch},a);
  ok((await call('contents',{...item,reviewUrl:'https://drive.google.com/drive/folders/wrong'},a)).status===400,'Server rejects folder as review video');
  ok((await call('clients',{id:'a',name:'a',email:'a@example.test',quota:1,active:true,raw:'https://drive.google.com/file/d/wrong/view'},a)).status===400,'Server rejects file as client folder');
- const revised={...item,script:'Draft 2',reviewUrl:'https://drive.google.com/file/d/review2/view'};assert.equal((await call('contents',revised,a)).status,200);
+ const revised={...item,reviewUrl:'https://drive.google.com/file/d/review2/view'};
+ ok((await call('contents',{...revised,script:'Draft 2'},a)).status===409,'A published script cannot be silently replaced with a video edit');
+ assert.equal((await call('contents',revised,a)).status,200);
  const latest=(await state(a)).contents[0];ok(latest.reviewVersion!==old.reviewVersion,'Edited draft has new version');
  ok((await record({reviewVersion:old.reviewVersion})).status===409,'Old screen cannot approve new draft');
  ok((await record({})).status===409,'Missing version is rejected');

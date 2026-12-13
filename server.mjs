@@ -1,4 +1,5 @@
-import {capture,decisionFor,summary,readBook,changeBook} from './production.mjs';
+import {documentAction,documentSummary,folderMap} from './script-documents.mjs';
+import {capture,decisionFor,summary,readBook,changeBook,scriptEditions} from './production.mjs';
 import http from 'node:http';
 import {adapt,extract,extractCards,referenceBrief} from './reference.mjs';
 import {parseReferenceLink} from './public/link-tools.mjs';
@@ -121,7 +122,7 @@ function publicContent(c){
  if(parts.includes('final'))x.final=safeStoredDrive(c.final,'file');
  if(parts.includes('post'))x.published=publicPost(c.published);
  const progress=summary(c,false,reviewVersion(c),[]);
- if(!parts.includes('script'))delete progress.script;
+ if(!parts.includes('script')){delete progress.script;delete progress.scriptEdition}
  if(!parts.includes('video')&&!parts.includes('final'))delete progress.video;
  if(!parts.includes(progress.reviewKind)){progress.reviewKind='';progress.reviewNumber=null}
  return {...x,progress};
@@ -196,6 +197,12 @@ async function saveRecord(kind,f,u){const id=uid(f.id),old=await getRow(kind,id)
    const changed=!!old&&(reviewFields.some(k=>(old[k]||'')!==(x[k]||''))||!!old.final&&old.final!==x.final);
    const released=['승인 완료','납품 완료','게시 완료'];
    if(changed&&old&&released.includes(old.stage)&&released.includes(stage))fail(409,'승인된 대본 또는 영상이 변경되었습니다. 다시 검수 요청해 주세요.');
+   if(old&&scriptFields.some(k=>(old[k]||'')!==(x[k]||''))){
+    const previous=readBook(old,reviewVersion(old));
+    if(previous.rounds.some(r=>r.kind==='script'&&r.decision==='approve')||
+      scriptEditions(previous).get(previous.active.script)?.sealed)
+     fail(409,'전달한 대본은 제작 이력에서 교정본 또는 수정본으로 저장하세요.');
+   }
    if(old?.scriptPair)x.scriptPair=old.scriptPair;
    const reset=stage==='고객 검수'&&(!old||old.stage!=='고객 검수'||changed||old.shared!==x.shared);
    if(reset||(changed&&old&&released.includes(old.stage))){x.review='대기';x.feedback=''}
@@ -263,7 +270,12 @@ async function productionAction(f,u){
   const history=await db.prepare('SELECT version,decision,feedback,ts FROM review_history WHERE content_id=? ORDER BY id DESC').all(id);
   const book=readBook(c,version);
   const linked=new Set(book.rounds.map(r=>r.version));
-  return {...book,legacy:history.filter(h=>!linked.has(h.version)).map(h=>({...h,ts:Number(h.ts)})),
+  const clients=(await db.prepare('SELECT payload FROM clients').all()).map(row=>JSON.parse(row.payload));
+  const {folders}=folderMap(clients.find(x=>x.id===c.clientId),clients);
+  const docs=documentSummary(c,book,folders);
+  const {cloud,...publicBook}=book;
+  const editions=scriptEditions(book);
+  return {...publicBook,docs,versions:book.versions.map(v=>({...v,...editions.get(v.key)})),legacy:history.filter(h=>!linked.has(h.version)).map(h=>({...h,ts:Number(h.ts)})),
    title:c.title,progress:summary(c,true,version,[]),stage:c.stage,shared:c.shared};
  }
  if(f.op==='deliver'){
@@ -308,6 +320,9 @@ const studioAssets=new Map([
 ]);
 const plannerOnly=new Set(['/studio-tools','/studio-tools.js','/reference.js','/link-tools.mjs']);
 const pickerAssets=new Map([
+ ['/drive-sync',['public/drive-sync.html','text/html; charset=utf-8']],
+ ['/drive-sync.js',['public/drive-sync.js','text/javascript; charset=utf-8']],
+ ['/document-drive.mjs',['public/document-drive.mjs','text/javascript; charset=utf-8']],
  ['/import-tools.mjs',['public/import-tools.mjs','text/javascript; charset=utf-8']],
  ['/youtube-captions',['public/youtube-captions.html','text/html; charset=utf-8']],
  ['/youtube-captions.js',['public/youtube-captions.js','text/javascript; charset=utf-8']],
@@ -346,6 +361,10 @@ const server=http.createServer(async(req,res)=>{
    await db.transaction(async()=>requireAdmin(await requireUser(req)));
    if(path==='/api/drive-config'){json(res,200,driveConfig());return;}
    if(path==='/api/reference/connections'){json(res,200,referenceConnections());return;}
+   if(path==='/drive-sync'){
+    res.setHeader('Referrer-Policy','strict-origin');
+    res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/ https://www.googleapis.com https://docs.googleapis.com; img-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+   }
    if(path==='/youtube-captions'){
     if(!referenceConnections().youtubeClientId)fail(404,'유튜브 자막 연결이 설정되지 않았습니다.');
     res.setHeader('Referrer-Policy','strict-origin');
@@ -464,6 +483,7 @@ const server=http.createServer(async(req,res)=>{
    return {body:{ok:true},headers};
   }
   requireAdmin(u);
+  if(action==='documents')return {body:await documentAction(db,f,u,{audit,getRow,uid,reviewVersion}),headers};
   if(action==='production')return {body:await productionAction(f,u),headers};
   if(action==='script-confirm')return {body:await confirmScripts(f,u),headers};
   if(action==='script-archive')return {body:await scriptArchive(f),headers};

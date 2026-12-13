@@ -403,6 +403,24 @@ try{
   await journalPage.goto(base+productionHref);
   await journalPage.locator('[data-version="script-3"]').waitFor({timeout:9000});
   ok(firstHistoryLink===productionHref&&await journalPage.locator('.source-card').isVisible()&&await fits(journalPage,'dialog'),width+' px planner and archive lead to same reference, first plan and revisions');
+  const syncHref=await journalPage.getByRole('link',{name:/대본 자동 저장/}).getAttribute('href');
+  const syncView=await context.newPage();
+  await syncView.route('https://www.googleapis.com/**',async route=>{
+   const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'authorization','Access-Control-Allow-Methods':'GET, OPTIONS'};
+   if(route.request().method()==='OPTIONS')return route.fulfill({headers,status:204});
+   assert.equal(route.request().method(),'GET');
+   return route.fulfill({headers,json:{shared:true,ownedByMe:true}});
+  });
+  await syncView.goto(base+syncHref);
+  await syncView.getByText(/연결 전/).waitFor({timeout:6500});
+  const queued=await syncView.locator('#items').innerText();
+  ok(queued.includes('레퍼런스 대본')&&queued.includes('기획 대본 V1.0')&&await fits(syncView),width+' px Drive sync preview fits without starting uploads');
+  if(width===1280){
+   await syncView.locator('#connect').click();
+   await syncView.getByText('공유 설정 확인',{exact:true}).first().waitFor({timeout:6500});
+   ok((await syncView.locator('#items').innerText()).includes('다시 저장')&&await fits(syncView),width+' px Drive sync refuses shared folder and offers retry');
+  }else ok(queued.includes('폴더 확인'),width+' px duplicate client folders blocked');
+  await syncView.close();
   await journalPage.close();
   await el('archiveQuery').fill('없는 문구 abcde');
   ok(await el('archiveView').isHidden()&&!await el('archiveList').locator('button').count(),width+' px clear stale detail on search');
@@ -860,6 +878,9 @@ try{
    await field('decision').selectOption(decision);await field('feedback').fill(feedback);await field('confirmed').check();await submitWork();
    await dlg.locator('.dialog-foot [data-action=close-dialog]').click();
   };
+  await historyButton.click();await work('correction').click();
+  ok((await dlg.locator('h2').innerText()).includes('V1.1')&&(await field('script').inputValue()).includes('수정 후 대본')&&await fits(page,'dialog'),width+' px correction dialog preserves shared text and suggests V1.1');
+  await dlg.locator('.dialog-foot [data-action=close-dialog]').click();
   await externalReview('approve','대본 승인합니다');
   await page.reload();await nav('contents');
   await historyButton.click();
