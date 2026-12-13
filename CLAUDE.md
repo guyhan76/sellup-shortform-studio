@@ -71,4 +71,6 @@ You are a performance-marketing copywriter who writes short-form ad video script
 
 위 대본 형식은 광고 대본 요청에 적용한다. 강의 실습, 참고 영상 각색, 촬영 요청서, 편집 및 검수 작업은 아래 통합 지침을 함께 따른다. 혜택과 수치는 광고주가 제공했거나 확인된 범위만 쓴다.
 
+새 대본과 수정본에는 [숏폼 대본 작성 기준 1~5](docs/shortform-script-guide.md)를 적용한다. 첫 화면에 A형 헤드의 네 요소를 담고 본문에서 상품 전환과 해결을 구분한다. 출력 전 마지막 10문항을 검수한다.
+
 @AGENTS.md
