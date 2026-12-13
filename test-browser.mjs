@@ -262,14 +262,15 @@ try{
   await ref.route('**/api/contents',r=>{savePayload=r.request().postDataJSON();return r.fulfill({json:{ok:true}})});
   await ref.goto(base+'/?next=plan');
   await el('planClient').selectOption({label:clientName});
+  await ref.locator('[data-source=cards]').click();
   ok(await clean()&&await el('extractCards').isDisabled()&&await el('extractCards').isVisible(),width+' px card source only asks for images and blocks empty extraction');
   await more();await el('manualCards').click();
   await el('adaptOK').check();await el('adaptScript').click();
   ok(await el('adaptStatus').isVisible()&&!sourcePayload,width+' px missing card copy blocked');
-  ok(await el('sourceNotice').isVisible(),width+' px missing card copy blocked');
+  ok(await el('adaptStatus').innerText()==='레퍼런스 원문을 먼저 입력하세요.',width+' px empty card review reports the missing source');
   await el('slides').fill('첫 장 예문\n두 번째 장 예문');
+  await el('refCaption').fill('기존 캡션');
   await settings();await el('refFormat').selectOption('cardnews');await el('signal').selectOption('댓글');
-  await el('refNext').click();
   await el('refRoute').fill('가상 경로');
   await el('refTopic').fill('접이식 컵');
   await el('adaptScript').click();

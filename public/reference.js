@@ -36,7 +36,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   frame.src='https://www.tiktok.com/player/v1/'+id+'?autoplay=0&description=1&closed_caption=1';
   $('watchBox').replaceChildren(frame);
   say('watchTikTok','플레이어 닫기');$('watchTikTok').setAttribute('aria-expanded','true');
-  
+
  };
  function showStep(n){
   stopPlayer();
@@ -199,7 +199,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   if(mediaURL)URL.revokeObjectURL(mediaURL);
   media=null;mediaURL='';$('reelFile').value='';$('extractOK').checked=false;
   toggle('previewBox',false);say('mediaStatus','');
-  
+
  }
  function wipe(){
   clearVideo();
@@ -257,6 +257,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   toggle('videoNotes',!cards);
   toggle('reelText',!cards);
   toggle('sourceNotes',direct||cards||hasTranscript()||step===2);
+  $('sourceNotes').querySelector('summary').textContent=cards?'이미지 설명':'화면 자막·장면';
   toggle('loadReel',link&&!media);
   toggle('extractReel',!!media||src==='file');
   toggle('extractCards',cards);
@@ -297,7 +298,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   toggle('fileRow',src!=='cards'&&!media);
   toggle('switchCards',ig&&!reel);
   recovery(reel&&!media);
-  
+
  }
  function updateLink(){
   recovery(false);say('loadReel','대본 추출하기');
@@ -319,7 +320,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   if(autoCaption)setCaption('');
   resetTextStatus();
   if(media)clearVideo();
-  
+
   if((loadedUrl||next)&&hasCopy())stale=true;
   loadedUrl=loadedPlatform='';$('publicTitle').value='';toggle('publicInfo',false);
   say('mediaStatus','');toggle('fileRow',false);toggle('switchCards',false);
@@ -463,6 +464,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    recovery(false);
    if(src==='link')toggle('fileRow',false);
    if(!keep){
+    $('originalTitle').value='';
     resetTextStatus();
     for(const id of ['spoken','subtitle','action'])$(id).value='';
    }
@@ -633,7 +635,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    updateNext();
    if(r.spoken)resetTextStatus();
    if(body.frames&&typeof r.title==='string')$('originalTitle').value=r.title;
-   if(!val('refCaption')&&loadedPlatform!=='tiktok')fillCaption(r.caption);
+   if(!val('refCaption')&&(loadedPlatform!=='tiktok'||$('publicInfo').hidden))fillCaption(r.caption);
    say('mediaStatus','');
    goSettings([...(r.warnings||[]),body.frames?'화면 '+body.frames.length+'개 시점 분석':''].filter(Boolean).join(' · '));
   });
@@ -667,7 +669,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   const r=sourceData();
   const partial=r.kind==='metadata'||r.kind==='caption';
   const scope=r.kind==='metadata'?infoLabel(r):'캡션만';
-  const message=partial?scope+' 확인했습니다. 원본 대사는 미확인 상태입니다.':note;
+  const message=partial?scope+' 확인했습니다. 원본 대사는 확인할 수 없습니다.':note;
   say('refSummary',message);
   toggle('refSummary',!!message);
  }
