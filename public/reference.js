@@ -665,6 +665,11 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  function destination(){
   return val('refFormat')==='cardnews'?'':val('refChannel')||platform();
  }
+ function refreshSettings(){
+  const format=val('refFormat')==='cardnews'?'카드뉴스 8장':val('refDuration')+'초';
+  $('briefSettings').querySelector('summary').textContent='기획 설정 · '+format+' · '+val('refGoal');
+ }
+ $('briefSettings').addEventListener('change',refreshSettings);
  function describeSource(note=''){
   const r=sourceData();
   const partial=r.kind==='metadata'||r.kind==='caption';
@@ -681,6 +686,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    return say('sourceNotice','레퍼런스 원문을 먼저 입력하세요.');
   }
   say('sourceNotice','');video.pause();
+  refreshSettings();
   $('refChannel').options[0].textContent=platform()?'자동 · '+channels[platform()]:'자동';
   $('sourceNotes').open=!!(!r.spoken&&!r.slides&&(r.subtitle||r.action||r.scenes));
   describeSource(note);

@@ -376,8 +376,8 @@ try{
   ok(scope[0]==='https://www.googleapis.com/auth/youtube.force-ssl'&&scope[1]===false&&youtubeCalls===1&&await captions.locator('#tracks').inputValue()==='official'&&await fits(captions),width+' px isolated OAuth and explicit track choice');
   await captions.locator('#connect').click();await el('mediaStatus').filter({hasText:/YouTube 대사/}).waitFor();
   ok(youtubeCalls===2&&await el('spoken').inputValue()==='가상 음성'&&await el('refNext').isEnabled()&&!await el('extractOK').isChecked(),width+' px tracks converted to actual dialogue without AI');
-  await el('refNext').click();
-  ok((await el('refChannel').locator('option').first().innerText()).includes('유튜브')&&!await el('adaptOK').isChecked(),width+' px channel inferred even without public metadata lookup');
+  await el('refNext').click();await settings();
+  ok(await el('refChannel').isVisible()&&(await el('refChannel').locator('option').first().innerText()).includes('유튜브')&&!await el('adaptOK').isChecked(),width+' px channel inferred even without public metadata lookup');
   await el('editSource').click();
   noPermission=true;
   const denied=await openImport('importYouTube');
