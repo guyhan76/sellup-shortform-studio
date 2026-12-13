@@ -1,3 +1,4 @@
+import {assignLegacyNumbers,registrationFields} from './client-register.mjs';
 import {timeline,teamAt,teamReport,currentMonth,updateTeam} from './account-team.mjs';
 import {clientFiles,fileCounts} from './client-files.mjs';
 import {documentAction,documentSummary,folderMap} from './script-documents.mjs';
@@ -63,7 +64,9 @@ function passwordHash(p){const salt=randomBytes(16).toString('hex');return `${sa
 function checkPassword(p,h){try{const [salt,want]=h.split(':');return timingSafeEqual(Buffer.from(want,'hex'),scryptSync(p,salt,64))}catch{return false}}
 const emailOK=s=>typeof s==='string'&&s.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 const passOK=s=>typeof s==='string'&&s.length>=12&&s.length<=200;
-await db.transaction(async()=>{if(!await db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").get()){
+await db.transaction(async()=>{
+ await assignLegacyNumbers(db);
+ if(!await db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").get()){
  const {email:em,password:pw}=initialAdminCredentials(process.env,emailOK,passOK);
  await db.prepare('INSERT INTO users(id,email,pwd,role) VALUES(?,?,?,?)').run(rand(),em,passwordHash(pw),'admin');
 }});
@@ -174,7 +177,8 @@ async function saveRecord(kind,f,u){const id=uid(f.id),old=await getRow(kind,id)
   // Only email is an account identifier. Billing edits must leave invitations intact.
   const taxInvoiceEmail=txt(f.taxInvoiceEmail??old?.taxInvoiceEmail,254);
   assert(!taxInvoiceEmail||emailOK(taxInvoiceEmail),'세금계산서 전용 이메일을 확인하세요.');
-  x={...base,name,email,quota,active:f.active,instagram:url(f.instagram),target:txt(f.target),color:txt(f.color),
+  const profiles=(await db.prepare('SELECT payload FROM clients').all()).map(r=>JSON.parse(r.payload));
+  x={...base,...registrationFields(old,f,profiles,{txt,date}),name,email,quota,active:f.active,instagram:url(f.instagram),target:txt(f.target),color:txt(f.color),
    companyPhone:txt(f.companyPhone??old?.companyPhone,50),contactPhone:txt(f.contactPhone??old?.contactPhone,50),
    kakaoId:txt(f.kakaoId??old?.kakaoId,100),companyAddress:txt(f.companyAddress??old?.companyAddress,300),taxInvoiceEmail,
    homepage:url(f.homepage??old?.homepage),intro:txt(f.intro??old?.intro,1000),tone:txt(f.tone??old?.tone,200),
@@ -184,7 +188,7 @@ async function saveRecord(kind,f,u){const id=uid(f.id),old=await getRow(kind,id)
   x.teamHistory=updateTeam(old,f.assignment);
   if(f.assignment!==undefined)await audit(u,'assign_team',id,f.assignment.month);
   if([x.raw,x.reviewFolder,x.final].some(Boolean)){
-   const folders=new Set((await db.prepare('SELECT payload FROM clients').all()).flatMap(r=>{const box=JSON.parse(r.payload).privateFiles;return [box?.folderId,box?.parentId]}).filter(Boolean));
+   const folders=new Set(profiles.flatMap(profile=>{const box=profile.privateFiles;return [box?.folderId,box?.parentId]}).filter(Boolean));
    if([x.raw,x.reviewFolder,x.final].some(link=>folders.has(link?.split('?')[0].split('/').at(-1))))fail(409,'거래처 서류 보관 폴더는 콘텐츠 폴더로 사용할 수 없습니다.');
   }
   await db.prepare('INSERT INTO clients VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run(id,JSON.stringify(x),Date.now());if(old&&old.email!==email)await db.prepare('UPDATE invites SET used=1 WHERE client_id=?').run(id);
@@ -307,7 +311,11 @@ async function productionAction(f,u){
  return {productionToken:c.production.token};
 }
 
-const html=readFileSync(resolve(ROOT,'public','index.html'));
+// Bundle first-party scripts before calculating the existing inline CSP hash.
+const asset=name=>readFileSync(resolve(ROOT,'public',name),'utf8');
+const html=Buffer.from(asset('index.html')
+ .replace('/* ledger styles */',()=>asset('ledger.css'))
+ .replace('/* ledger scripts */',()=>asset('ledger-model.js')+'\n'+asset('ledger-ui.js')));
 const driveConfig=()=>{
  const {GOOGLE_PICKER_CLIENT_ID:clientId='',GOOGLE_PICKER_API_KEY:apiKey='',GOOGLE_PICKER_APP_ID:appId=''}=process.env;
  const enabled=/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)&&/^[A-Za-z0-9_-]{20,100}$/.test(apiKey)&&/^\d{5,20}$/.test(appId);

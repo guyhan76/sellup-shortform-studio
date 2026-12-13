@@ -47,7 +47,8 @@ try{
  let admin=await login(env.ADMIN_EMAIL);
  const basic={id:'demo-a',name:'예시 A',email:'a@example.test',active:true,quota:10,instagram:'https://www.instagram.com/example/',target:'타겟',color:'기존 컬러·톤',raw:folder('raw'),final:folder('final')};
  const contacts={companyPhone:'02-0000-0001',contactPhone:'+82 10-0000-0002',kakaoId:'caseSensitive_ABC',companyAddress:'서울시 예시로 10, 301호',taxInvoiceEmail:'invoice+company@example.test'};
- const detail={...basic,...contacts,homepage:'https://example.test/',tone:'차분한 말투',intro:'내부 소개',reviewFolder:folder('reviewOnly')};
+ const registerFixture={industry:'병원',businessType:'보건업',specialty:'피부과',contactName:'관리담당 예시',clientMemo:'관리자용 거래처 기록',firstContractOn:'2026-09-01'};
+ const detail={...basic,...contacts,...registerFixture,homepage:'https://example.test/',tone:'차분한 말투',intro:'내부 소개',reviewFolder:folder('reviewOnly')};
  await request(admin,'clients',basic);
  await request(admin,'clients',detail);
  await request(admin,'clients',basic);
@@ -63,6 +64,10 @@ try{
  await request(admin,'clients',{...detail,reviewFolder:clip('not-folder')},400);
  ok((await state(admin)).clients[0].reviewFolder===detail.reviewFolder,'Invalid edits rejected without overwriting stored data');
  await request(admin,'clients',{id:'demo-b',name:'예시 B',email:'b@example.test',active:true,quota:2});
+ await request(admin,'clients',{...detail,industry:'x'.repeat(81)},400);
+ await request(admin,'clients',{...detail,firstContractOn:'2026-02-31'},400);
+ await request(admin,'clients',{...detail,managementNo:'SL-999999'});
+ ok(/^SL-\d{4,}$/.test(stored.managementNo)&&(await profile()).managementNo===stored.managementNo&&(await state(admin)).clients.find(x=>x.id==='demo-b').managementNo!==stored.managementNo,'Server assigns stable and distinct management numbers');
  async function activate(clientId,email){
   const inv=await request(admin,'invite',{clientId});
   const result=await request('','accept',{email,password,token:inv.data.url.split('=')[1]});
@@ -80,6 +85,7 @@ try{
  const b=await activate('demo-b','b@example.test');
  const clientState=await state(a),ca=clientState.clients[0];
  const previewState=(await request(admin,'portal-preview',{clientId:basic.id})).data;
+ ok([clientState,previewState,await state(b)].every(s=>s.clients.every(c=>['managementNo',...Object.keys(registerFixture)].every(k=>!(k in c)))&&!JSON.stringify(s).includes(registerFixture.clientMemo)),'Private ledger fields excluded from portal, preview and other customers');
  ok([clientState,previewState,await state(b)].every(s=>Object.entries(contacts).every(([k,v])=>!JSON.stringify(s).includes(v)&&s.clients.every(c=>!(k in c)))),'Admin contacts and invoice email excluded from customer, preview and other client');
  const cleared=Object.fromEntries(Object.keys(contacts).map(k=>[k,'']));
  await request(admin,'clients',{...detail,...cleared});
@@ -376,6 +382,7 @@ try{
  }
  await request(admin,'access',{clientId:basic.id,active:false});
  await stop();await start();admin=await login(env.ADMIN_EMAIL);
+ ok((await profile()).managementNo===stored.managementNo,'Management number survives restart');
  ok((await records()).items.length===4&&(await profile()).team.sales==='영업테스트','Client archive and team survive restart');
  const restored=(await archive()).find(x=>x.id===finalPair.id);
  ok(restored.planned.script===finalPair.script&&restored.original.spoken===pair.reference.spoken,'Both scripts survive edits and restart');

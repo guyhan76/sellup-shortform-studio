@@ -112,6 +112,8 @@ try{
   await page.locator('[data-action="new-client"]').click();
   const email='customer'+width+'@example.test';
   await field('name').fill('예시 '+width);
+  await field('industry').fill('병원');await field('businessType').fill('보건업');
+  await field('specialty').fill('피부과');await field('clientMemo').fill('내부 영업 기록 '+width);
   await field('email').fill(email);
   const profileFields={companyPhone:'02-0000-0000',contactPhone:'010-0000-0000',kakaoId:'Studio_'+width,companyAddress:'서울 예시로 12, 3층 "A&B"',taxInvoiceEmail:'billing+'+width+'@example.test'};
   for(const [key,value] of Object.entries(profileFields))await field(key).fill(value);
@@ -199,6 +201,33 @@ try{
   await page.locator('[data-action="team-management"]').click();
   ok(await page.locator('.team-card').filter({hasText:'관리 예시 '+width}).isVisible()&&await fits(page),width+' px monthly manager and seller reports use separate assignments');
   await page.locator('[data-action="team-back"]').click();
+  {
+   await page.locator('[data-lg="open"]').click();
+   await page.locator('#lg-search').fill('예시 '+width);
+   const ledgerAccount=page.locator('.lg-name button').filter({hasText:'예시 '+width});
+   await ledgerAccount.click();
+   ok((await page.locator('#dlg').innerText()).includes('병원 / 보건업 / 피부과')&&await fits(page,'dialog'),width+' px private client detail keeps industry and specialty');
+   await page.locator('#dlg [data-lg="contract"]').click();
+   const ym=new Date(Date.now()+32400000).toISOString().slice(0,7);
+   await field('contractDate').fill(ym+'-01');await field('agreementNo').fill('L-'+width);
+   await field('amount').fill(String(width*1000));
+   await page.locator('#modal-form button[type=submit]').click();
+   await page.locator('dialog').waitFor({state:'hidden'});
+   await page.locator('#lg-sort').selectOption('billed');
+   ok((await page.locator('td.lg-sales').first().innerText()).includes((width*1000).toLocaleString('ko-KR')+'원')&&await fits(page),width+' px ledger opens sorted monthly sales with local table scrolling');
+   await page.locator('[data-lg="tab"][data-tab="industry"]').click();
+   await page.locator('.lg-name button').filter({hasText:'병원'}).click();
+   ok(await page.locator('select[data-lg-filter="industry"]').inputValue()==='v:병원'&&await ledgerAccount.isVisible(),width+' px industry drill-down retains matching clients');
+   await nav('dashboard');
+   await page.locator('[data-lg-measure]').selectOption('billed');
+   ok(await fits(page)&&await page.locator('#business-insights .lg-rank[data-key="specialty"]').filter({hasText:'피부과'}).isVisible(),width+' px dashboard ranks specialty by revenue');
+   await page.locator('.lg-rank[data-key="businessType"]').filter({hasText:'보건업'}).click();
+   ok(await page.locator('select[data-lg-filter="businessType"]').inputValue()==='v:보건업'&&await page.locator('#lg-sort').inputValue()==='billed',width+' px dashboard drill-down preserves sales ordering');
+   await page.goto(base+'/#register');
+   await page.reload();
+   await page.locator('#lg-search').waitFor();
+   ok(await ledgerAccount.isVisible()&&await fits(page),width+' px direct register link reopens saved admin data');
+  }
   await nav('drive');
   ok(await page.getByText('검수 폴더 · 내부용').first().isVisible()&&await fits(page),width+' px library fits');
   await nav('contents');

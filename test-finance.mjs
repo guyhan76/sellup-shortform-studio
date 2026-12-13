@@ -39,7 +39,7 @@ try{await start();const a=(await call('login',{email:'admin@example.test',passwo
  for(const asset of ['youtube-captions','youtube-captions.js','import-tools.mjs'])assert.equal((await fetch(base+'/'+asset,{headers:{Cookie:ca}})).status,403);
  ok(true,'Customer denied all new import assets');
  const customerPicker=await fetch(base+'/drive-picker',{headers:{Cookie:ca}});ok(customerPicker.status===403&&customerPicker.headers.get('referrer-policy')==='no-referrer','Customer denied Picker document and referrer exception');
- const contract={id:'contract-a',clientId:'a',month,quota:2,amount:100000,due:day,shared:true,note:'PRIVATE CONTRACT NOTE'};
+ const contract={id:'contract-a',clientId:'a',month,quota:2,amount:100000,due:day,shared:true,contractDate:day,agreementNo:'AG-01',note:'PRIVATE CONTRACT NOTE'};
  ok((await call('contracts',contract,a)).status===200,'Monthly contract created');
  ok((await call('contracts',{...contract,id:'duplicate'},a)).status===409,'Duplicate client/month rejected');
  ok((await call('contracts',{...contract,clientId:'b'},a)).status===409,'Cannot move contract to different client');
@@ -70,7 +70,12 @@ try{await start();const a=(await call('login',{email:'admin@example.test',passwo
  ok((await call('contents',{...item,deliveredOn:''},a)).status===409,'Historical delivery date cannot be silently removed');
  ok((await call('contents',{...item,stage:'고객 검수',reviewUrl:'https://drive.google.com/file/d/new_review/view'},a)).status===200,'Re-review preserves first actual delivery');
  c=(await state(a)).contracts.find(x=>x.id===contract.id);ok(c.delivered===1,'Revision does not double count or erase prior delivery');
- let customer=await state(ca);ok(customer.contracts.length===1&&customer.contracts[0].id===contract.id&&!('note' in customer.contracts[0])&&customer.payments.length===0,'Customer sees only explicitly shared summary, no internal ledger');
+ ok((await call('contracts',{...contract,contractDate:'2026-02-31'},a)).status===400,'Invalid contract signing date rejected');
+ const savedAgreement=(await state(a)).contracts.find(c=>c.id===contract.id);
+ ok(savedAgreement.contractDate===day&&savedAgreement.agreementNo==='AG-01','Agreement number and signing date persist');
+ let customer=await state(ca);
+ ok(customer.contracts.every(c=>!('agreementNo' in c)&&!('contractDate' in c)),'Administrative agreement details omitted from shared billing');
+ ok(customer.contracts.length===1&&customer.contracts[0].id===contract.id&&!('note' in customer.contracts[0])&&customer.payments.length===0,'Customer sees only explicitly shared summary, no internal ledger');
  ok((await state(cb)).contracts.length===0,'Other customer and unshared contract hidden');
  ok((await call('contracts',{...contract,shared:false},a)).status===200&&(await state(ca)).contracts.length===0,'Unsharing removes billing summary immediately');
  await stop();await start();const restored=await state(a);ok(restored.contracts.length===2&&restored.payments.length===3&&restored.contents[0].deliveredOn===day,'Contracts, receipt and delivery history survive restart');
