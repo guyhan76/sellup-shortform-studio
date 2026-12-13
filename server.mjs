@@ -1,6 +1,7 @@
 import http from 'node:http';
 import {adapt,extract,extractCards} from './reference.mjs';
 import {fetchReel,writeVideoWithCaption} from './reel-source.mjs';
+import {reelSpeech,speechReady} from './supadata.mjs';
 import {prepareReader,readPublicReel} from './instagram-reader.mjs';
 import {issueRecovery,validRecovery} from './admin-recovery.mjs';
 import {serveBrand} from './brand-assets.mjs';
@@ -142,9 +143,9 @@ function referenceConnections(){
  const id=process.env.STUDIO_YOUTUBE_CLIENT_ID||'';
  // The optional YouTube client is never inferred from Drive credentials.
  const youtubeClientId=/^[A-Za-z0-9_-]{1,150}\.apps\.googleusercontent\.com$/.test(id)&&id!==process.env.GOOGLE_PICKER_CLIENT_ID?id:'';
- return {drive:driveConfig().enabled,youtubeClientId};
+ return {drive:driveConfig().enabled,youtubeClientId,...(speechReady()?{supadata:true}:{})};
 }
-let mediaBusy=false;
+let mediaBusy=false,speechBusy=false;
 const studioAssets=new Map([
  ['/studio-tools',['public/studio-tools.html','text/html; charset=utf-8']],
  ['/studio-tools.js',['public/studio-tools.js','text/javascript; charset=utf-8']],
@@ -211,11 +212,25 @@ const server=http.createServer(async(req,res)=>{
   if(path==='/api/state'&&req.method==='GET'){const result=await db.transaction(async()=>state(await requireUser(req)));json(res,200,result);return}
   if(!path.startsWith('/api/')||req.method!=='POST')fail(404,'페이지를 찾을 수 없습니다.');
   if(req.headers.origin!==ORIGIN)fail(403,'요청 출처를 확인할 수 없습니다.');
-  if(['/api/reference/link','/api/reference/cards','/api/reference/extract','/api/reference/plan'].includes(path)){
+  if(['/api/reference/link','/api/reference/speech','/api/reference/cards','/api/reference/extract','/api/reference/plan'].includes(path)){
    const admin=async()=>db.transaction(async()=>{const u=await requireUser(req);requireAdmin(u);return u});
    const user=await admin();
    const isPlan=path.endsWith('/plan');
    rate(req,(isPlan?'planning:':'reference:')+user.id);
+   if(path.endsWith('/speech')){
+    // Long speech jobs do not hold the DB transaction or the video import lock.
+    if(speechBusy)fail(429,'다른 릴스의 음성을 추출 중입니다.');
+    const owner=new AbortController(),abort=()=>owner.abort();
+    speechBusy=true;
+    res.once('close',abort);
+    try{
+     const input=await body(req,4096);
+     if((await admin()).id!==user.id)fail(403,'로그인을 확인하세요.');
+     const speech=await reelSpeech(input,{signal:owner.signal});
+     if((await admin()).id!==user.id)fail(403,'로그인을 확인하세요.');
+     json(res,200,speech);return;
+    }finally{speechBusy=false;res.off('close',abort)}
+   }
    if(!isPlan&&mediaBusy)fail(429,'다른 영상 처리 중입니다. 잠시 후 시도하세요.');
    if(!isPlan)mediaBusy=true;
    try{
@@ -294,7 +309,7 @@ const server=http.createServer(async(req,res)=>{
   fail(404,'지원하지 않는 요청입니다.');
   });
   for(const [key,value] of Object.entries(reply.headers))res.setHeader(key,value);json(res,200,reply.body);
- }catch(err){if(!res.headersSent)json(res,err.status||500,{error:err.status?err.message:'서버 오류가 발생했습니다.'});else res.end();if(!err.status)console.error('request failed:',err.name)}
+ }catch(err){if(!res.headersSent)json(res,err.status||500,{error:err.status?err.message:'서버 오류가 발생했습니다.',...(err.loginPage===true||err.speechFallback===true?{speechFallback:true}:{})});else res.end();if(!err.status)console.error('request failed:',err.name)}
 });
 server.listen(PORT,HOST,()=>console.log(`Sellup Shortform Studio: ${ORIGIN} (demo: ${ORIGIN}/demo)`));
 if(production&&process.env.RENDER==='true')void prepareReader();

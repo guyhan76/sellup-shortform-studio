@@ -64,6 +64,11 @@ export function pastedTranscript(raw){
  if(/^WEBVTT(?:\s|$)/.test(text))return transcriptText(text,'vtt');
  if(/^(?:\d+\s*\n)?(?:\d{1,3}:)?\d{1,2}:\d\d[.,]\d{3}\s+-->/.test(text))return transcriptText(text,'srt');
  if(!/^\[?(?:00?:)?0{1,2}:00(?:\]|\s)/.test(text))return '';
+ // Some web exports have word-level timestamps on a single line.
+ if(!text.includes('\n')&&/^\[0{1,2}:00\]\s/.test(text)){
+  const stamps=text.match(/\[\d{1,2}:[0-5]\d\](?=\s)/g);
+  if(stamps?.length>=2)return transcriptText(text.replace(/\[\d{1,2}:[0-5]\d\]\s+/g,''),'txt');
+ }
  const lines=text.split('\n');
  if(lines.filter(l=>timestamp.test(l)).length<2)return '';
  return transcriptText(stripTimestamps(text),'txt');
