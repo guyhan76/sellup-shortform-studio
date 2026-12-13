@@ -23,7 +23,7 @@ function coreSubject(raw,b){
 }
 // This local edit is only used for the established expression/consultation case.
 function consultation(b){
- const topic=b.focus,pair=b.presentation==='2인 대화형',short=b.duration===15;
+ const topic=b.focus,pair=b.presentation==='2인 대화형',short=b.duration!==30;
  const cost=/가격|비용|금액|견적/.test([b.reference.spoken,b.reference.subtitle,b.facts].join(' '));
  const gains=cost?['총액','추가비','총비용']:['위치','고민 부위','표정 차이'];
  const verbs=cost?['물어봐요','확인해요','따져요']:['짚어요','찾아봐요','비교해요'];
@@ -34,10 +34,10 @@ function consultation(b){
    reason:cost?'처음 듣는 금액과 실제 총액의 차이를 짚습니다.':'표정에 따라 신경 쓰이는 위치를 찾게 합니다.'};
  });
  const heads=selectHooks({headlines:proposals,recommended:0},2,topic);
- const intro=cost?'이게 최종 금액인가요?':'웃을 때만 보이나요?';
- const problem=cost?(short?'추가 비용이 헷갈리죠.':'처음 들은 가격만으론 어디까지 포함됐는지 모르죠.'):
-  (short?'어딘지 말하기 어렵죠.':'막상 어디가 신경 쓰이냐고 물으면 설명하기 어렵죠.');
- const bridge=cost?'상담 때 이렇게 물어보세요.':'상담 전 거울을 보세요.';
+ const intro=short?(cost?'이게 총액인가요?':'웃을 때만 보여요?'):(cost?'이게 최종 금액인가요?':'웃을 때만 보이나요?');
+ const problem=cost?(short?'추가비가 헷갈리죠.':'처음 들은 가격만으론 어디까지 포함됐는지 모르죠.'):
+  (short?'설명이 어렵죠.':'막상 어디가 신경 쓰이냐고 물으면 설명하기 어렵죠.');
+ const bridge=short?(cost?'상담 때 물어봐요.':'거울을 보세요.'):(cost?'상담 때 이렇게 물어보세요.':'상담 전 거울을 보세요.');
  const answers=cost?[
   short?'첫째, 뭐가 포함되나요?':'첫째, 안내받은 금액에 어떤 관리가 포함되나요?',
   short?'둘째, 총 얼마인가요?':'둘째, 제 경우에 추가되는 항목까지 합치면 총 얼마인가요?'
@@ -46,9 +46,9 @@ function consultation(b){
   short?'둘째, 표정을 풀어 봐요.':'둘째, 표정을 풀어도 같은 자리가 신경 쓰이는지 살펴보세요.'
  ];
  const body=pair?['[친구] '+intro,'[진행자] '+problem,'[진행자] '+bridge,
-  answers.map(s=>'[진행자] '+s).join('\n')+'\n[친구] '+(cost?'총액을 비교해 볼게.':'표정을 바꿔 볼게.')]:
+  answers.map(s=>'[진행자] '+s).join('\n')+'\n[친구] '+(cost?'총액을 적을게.':'비교해 볼게.')]:
   [intro,problem,bridge,answers.join('\n')];
- const cta=cost?'팔자주름이 신경 쓰이는 부위를 짚고 총비용을 상담해 보세요.':'어떤 표정에서 팔자주름이 보이는지 말하고 관리 방법을 상담해 보세요.';
+ const cta=short?(cost?'팔자주름 총비용을 상담해 보세요.':'팔자주름 관리법을 상담해 보세요.'):cost?'팔자주름이 신경 쓰이는 부위를 짚고 총비용을 상담해 보세요.':'어떤 표정에서 팔자주름이 보이는지 말하고 관리 방법을 상담해 보세요.';
  checkBody(body);checkOpening(body[0],heads.headlines);
  return {
   title:topic+(cost?' 상담에서 총비용을 확인하는 법':' 상담에서 내 고민을 정확히 설명하는 법'),
@@ -57,6 +57,20 @@ function consultation(b){
   analysis:{hook:'원문의 '+topic+' 고민',need:cost?'비용 확인':'상담 준비',transition:'고민에서 상담으로 연결',rhythm:'질문과 답변'},
   editorial:true,goal:b.goal
  };
+}
+
+// Estimate Korean reading time on the exact spoken copy, including the CTA.
+// Do not truncate a sentence, remove a solution or count stage directions.
+function fitsTake(p,b){
+ if(b.format!=='shortform')return true;
+ const lines=p.body.join('\n').split('\n').map(s=>s.trim()).filter(s=>s&&!/^\[(자막|동작|화면|촬영|편집)\]/.test(s));
+ if(!lines.length)return true;
+ const speech=lines.join('\n').replace(/\[(친구|진행자)\]/g,'');
+ const opening=norm(speech.split(/[?？!！。.\n]/)[0]);
+ const cta=norm(p.cta);
+ if(norm(speech+p.cta).length>Math.floor(b.duration*4.5)||cta.length>({15:17,20:22,30:32})[b.duration])return false;
+ if(b.goal==='상담'&&(/물어볼수있게|상담할지|도와드릴게요/.test(cta)||opening.length>14))return false;
+ return true;
 }
 
 function prepare(raw,b,inspect){
@@ -112,10 +126,28 @@ function prepare(raw,b,inspect){
   target:p.target,analysis:p.analysis,cta:p.cta,caption,directions:p.directions,goal:b.goal};
 }
 export function finalizeScript(raw,b,inspect){
- try{return prepare(raw,b,inspect)}
+ try{
+  const compact=raw?.shortTake;
+  const alternative=b.format==='shortform'&&Array.isArray(compact?.solution)&&compact.solution.length===raw.body?.solution?.length;
+  try{
+   const plan=prepare(raw,b,inspect);
+   if(fitsTake(plan,b))return plan;
+  }catch(e){if(e.status!==502||!alternative)throw e}
+  if(!alternative)stop();
+  // Both takes belong to this same response. Never retry the API in the editor.
+  const {cta,...body}=compact;
+  const shorter=prepare({...raw,body,cta},b,inspect);
+  if(b.goal==='상담'&&/도와드릴게요|상담할지|물어볼 수 있게/.test(shorter.caption))
+   shorter.caption=shorter.title+'\n\n'+shorter.cta;
+  if(!fitsTake(shorter,b))stop();
+  return shorter;
+ }
  catch(e){
   if(b.focus&&b.goal==='상담'&&b.format==='shortform'&&!b.route&&!b.revision&&e.status===502)
-   return consultation(b);
+  {
+   const fallback=consultation(b);
+   if(fitsTake(fallback,b))return fallback;
+  }
   throw e;
  }
 }

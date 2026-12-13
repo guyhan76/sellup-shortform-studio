@@ -377,6 +377,30 @@ ok(true,'One, duplicate or generic answers cannot support two promised points');
 await assert.rejects(adapt({...consult,topic:'캠핑용 컵'},env,async()=>complete(completeScript)));
 await assert.rejects(adapt({...consult,revision:{...completeScript,head:'수정',body:'유지',request:'질문부터'}},env,async()=>complete(bad)));
 ok(true,'Explicit topic overrides source and failed revisions cannot replace prior edits');
+const slow={...completeScript,body:{...completeScript.body,transition:'관리 방법의 설명이 길어져서 같은 설명이 계속됩니다. '.repeat(4)},cta:'어떤 관리 방법과 비용을 상담할지 물어볼 수 있게 도와드릴게요.'};
+const shortTake={intro:'비용부터 보셨나요?',problem:'가격표만으론 총액을 모르죠.',solution:['첫째, 제게 맞는 관리 방법과 이유는 뭔가요?','둘째, 따로 드는 비용까지 총 얼마인가요?'],transition:'팔자주름 상담 때 물어보세요.',cta:'팔자주름 부위를 짚고 총비용을 상담해 보세요.'};
+let requests=0;
+const timed=await adapt(consult,env,async(_,opts)=>{
+ requests++;
+ const request=JSON.parse(opts.body);
+ assert.ok(request.text.format.schema.required.includes('shortTake'));
+ assert.ok(request.instructions.includes('CTA까지 포함')&&request.instructions.includes('135자'));
+ return complete({...slow,shortTake});
+});
+ok(requests===1&&!timed.editorial&&timed.body[3]===shortTake.solution.join('\n')&&timed.cta===shortTake.cta,'Prefer the complete concise take from the same response without another request');
+const durationLength=plan=>(plan.body.join('')+plan.cta).replace(/\[(친구|진행자)\]/g,'').replace(/[^\p{L}\p{N}]/gu,'').length;
+for(const duration of [15,20,30])for(const presentation of ['1인 시연형','2인 대화형']){
+ const corrected=await adapt({...consult,duration,presentation},env,async()=>complete({...slow,shortTake:{...shortTake,solution:shortTake.solution.slice(0,1)}}));
+ assert.ok(corrected.editorial&&corrected.body[3].includes('둘째')&&corrected.cta.includes('상담'));
+ assert.ok(durationLength(corrected)<=duration*4.5,duration+'s '+presentation+' exceeds speech limit: '+durationLength(corrected));
+ const noCost=await adapt({...consult,reference:{...noisy,spoken:'팔자주름이 신경 쓰여서 상담을 알아봤어요.'},duration,presentation},env,async()=>complete(bad));
+ assert.ok(noCost.editorial&&durationLength(noCost)<=duration*4.5&&!noCost.body.join('').includes('비용'));
+}
+ok(true,'Incomplete short versions never drop an answer and timed consultation copy fits 15, 20 and 30 seconds');
+const indirect=await adapt(consult,env,async()=>complete({...completeScript,cta:'상담에서 물어볼 수 있게 도와드릴게요.',shortTake}));
+ok(indirect.cta===shortTake.cta&&!indirect.editorial,'Select a direct consultation request instead of a vague offer');
+await assert.rejects(adapt({...consult,revision:{...completeScript,head:'수정',body:'유지',request:'짧게'}},env,async()=>complete(slow)));
+ok(true,'A failed shortening cannot overwrite a previously edited take');
 // Full path through the same final editor as a paid generation. No external calls.
 const editDraft=(patch={},request={})=>adapt({...input,...request},env,async()=>complete(composeExample({...result,...patch})));
 const tooLong=result.headlines.map(h=>({...h,copy:'처음 장비를 챙긴다면 지금부터 반드시 기억해야 할 '+h.text}));

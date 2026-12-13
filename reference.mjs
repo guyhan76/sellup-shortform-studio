@@ -173,9 +173,11 @@ export function referenceBrief(f){
  if(f.revision!=null)b.revision={request:text(f.revision.request,400,true),title:text(f.revision.title,200),caption:text(f.revision.caption,2000),head:text(f.revision.head,200,true),body:text(f.revision.body,5000,true),cta:text(f.revision.cta,400,true)};
  return b;
 }
+const spokenSchema={intro:str,problem:str,transition:str,solution:list(str)};
 const schema=card=>obj({
  subject:str,analysis:obj({hook:str,need:str,transition:str,rhythm:str}),target:str,
- body:card?list(str):obj({intro:str,problem:str,transition:str,solution:list(str)}),
+ body:card?list(str):obj(spokenSchema),
+ ...(card?{}:{shortTake:obj({...spokenSchema,cta:str})}),
  title:str,headlines:list(obj({copy:str,parts:partsSchema,empathy:int,benefit:int,curiosity:int,reason:str})),recommended:int,
  cta:str,caption:str,directions:str,review:str,design:designSchema
 });
@@ -205,6 +207,8 @@ export function referencePrompt(b){
   '추천 헤드로 시작한다. body에 헤드와 행동문구를 중복하지 않는다. 화면에 없는 사실이나 지시를 대사로 넣지 않는다. cta에는 '+b.goal+' 하나만 자연스럽게 요청한다. caption은 같은 행동으로 마무리한다. 타겟과 연출 지시는 분리한다.',
   card?'4:5 카드뉴스 원고 8장. 첫 장은 헤드카피, body는 2~7장의 원고 정확히 6개, 마지막 장은 행동문구다. 각 항목은 번호 없이 짧은 제목과 3줄 이내 본문으로 쓴다. 장마다 메시지는 하나. directions에 장별 시각적 흐름을 적는다.':
    '숏폼 영상 '+b.duration+'초. body.intro는 3초 이내 첫마디 딱 한 줄. body.problem은 그 상황에서 고객이 겪는 불편이나 손해 한 가지. body.transition은 이 문제 때문에 왜 지금 해당 상품이나 서비스가 필요한지 보여주는 연결 대사다. 상품 미지정 시 근거 있는 선택 기준이나 도구를 꺼내고 상표를 만들지 않는다. body.solution은 서로 다른 완전한 답의 배열이다. 항목 하나에 시연과 이익을 함께 담는다. 두 개 이상이면 첫째, 둘째처럼 말한다. 대화형 마지막 친구의 반응은 마지막 답 안에 줄을 바꿔 넣는다. 답 수에 화자·반응·인트로·문제·전환을 포함하지 않는다. 30초는 0~3초 첫마디, 3~8초 문제, 8~11초 상품 전환, 11~23초 해결, 23~30초 CTA. 15초와 20초는 압축한다. CTA 이전 대사는 공백 제외 약 '+speechGuide(b.duration).slice(0,-1).reduce((n,s)=>n+s.min,0)+'~'+speechGuide(b.duration).slice(0,-1).reduce((n,s)=>n+s.max,0)+'자. 구간명 없이 대사만 쓴다. 자막·편집은 directions로 분리한다. 무성 OX·순위·퀴즈는 내레이션 없이 각 구간에 [자막]과 [동작]을 쓴다. OX는 ○만 누적하고 ×에서 유지한다. 미확인 판단을 만들지 않는다.',
+  card?'':'촬영 분량은 CTA까지 포함해 공백과 문장부호 제외 '+Math.floor(b.duration*3)+'~'+Math.floor(b.duration*4.5)+'자. CTA는 '+({15:17,20:22,30:32})[b.duration]+'자 이내로 고객이 할 행동을 직접 요청한다. 상담은 “물어볼 수 있게 도와드릴게요”처럼 에둘러 말하지 않는다.',
+  card?'':'shortTake에는 같은 헤드와 답의 수·순서·화자·전환 경로를 유지한 더 짧은 대사를 쓴다. intro, problem, transition, solution, cta 순서를 지켜 총 '+Math.floor(b.duration*3.5)+'자 안팎으로 줄인다. 각 답과 CTA의 핵심어(item, reward, path)는 그대로 두고 부연만 뺀다. 첫마디는 14자 이내로 쓴다.',
   b.revision?'수정 요청에 맞춰 현재 편집한 원고에서 지정한 부분을 중심으로 수정한다. 기존 초안은 근거가 아니다.':'',
   '최종 검수. 첫 장면의 약속을 본문이 실제로 답하는지, 원본의 어떤 전환을 살렸는지, 단일 CTA와 확인된 근거인지 확인하고 부족하면 출력 전에 수정한다.'
  ].filter(Boolean).join('\n');
