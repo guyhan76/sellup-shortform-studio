@@ -80,6 +80,21 @@ try{
   const field=name=>page.locator('#modal-form [name="'+name+'"]');
   const nav=key=>page.locator(':is(aside,.mobile-nav) [data-nav="'+key+'"]:visible').click();
   const fits=async (p,selector='html')=>p.locator(selector).evaluate(e=>e.scrollWidth<=e.clientWidth+1);
+  const reportRoute=width>760?'aside a[href="/reports"]':'.mobile-nav a[href="/reports"]';
+  const goReport=async()=>{
+   await page.locator(reportRoute).click();
+   await page.locator('#insight').filter({hasText:/등록된 성과|콘텐츠·플랫폼/}).waitFor();
+  };
+  const reportLogin=await context.newPage();
+  await reportLogin.goto(base+(width===375?'/reports':'/studio-tools#report'));
+  await reportLogin.getByText('로그인하면 성과 보고서가 열립니다.').waitFor();
+  await reportLogin.getByLabel('이메일').fill('admin@example.test');
+  await reportLogin.getByLabel('비밀번호').fill(password);
+  await reportLogin.getByRole('button',{name:'로그인'}).click();
+  await reportLogin.locator('#insight').filter({hasText:/등록된 성과|콘텐츠·플랫폼/}).waitFor();
+  ok(reportLogin.url()===base+'/reports'&&await reportLogin.locator('h1').innerText()==='성과 보고서'&&await fits(reportLogin),width+' px report sign-in resumes at independent document');
+  await reportLogin.close();
+  await context.clearCookies();
   await page.goto(base+(width===375?'/studio-tools#plan':'/?next=plan'));
   const heading=page.getByRole('heading',{name:'숏폼광고대행 관리센터',exact:true});
   await heading.waitFor();
@@ -127,16 +142,31 @@ try{
   await page.locator('[data-action="new-content"]').click();
   await select('reviewUrl','https://drive.google.com/file/d/clip/view');
   await page.getByRole('button',{name:'취소',exact:true}).click();
-  if(width>760)await page.locator('aside a[href$="#report"]').click();
-  else{
-   await page.locator('.topbar a[href="/studio-tools"]').click();
-   await page.locator('#reportTab').click();
+  if(width===375){
+   for(const w of [320,360,375]){
+    await page.setViewportSize({width:w,height:812});
+    ok(await fits(page,'.mobile-nav')&&await page.locator(reportRoute).isVisible()&&await page.locator('.mobile-nav a, .mobile-nav button').evaluateAll(nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1)),w+' px all seven mobile menu items fit');
+   }
   }
-  await page.locator('#insight').filter({hasText:/등록된 성과|콘텐츠·플랫폼/}).waitFor();
-  ok(await fits(page),width+' px report opens directly or from mobile tabs');
-  await page.locator('#planTab').click();
+  const pageRequests=[];
+  page.on('request',req=>pageRequests.push(new URL(req.url()).pathname));
+  await goReport();
+  ok(page.url()===base+'/reports'&&await fits(page)&&await page.locator('#printReport').isVisible(),width+' px report opens directly from admin navigation');
+  ok(!pageRequests.some(p=>['/api/planning-config','/api/reference/connections','/studio-tools.js','/reference.js'].includes(p))&&await page.locator('#planner,#planForm,#tabs').count()===0,width+' px reports do not initialize planner or reference tools');
+  await page.getByRole('link',{name:/관리센터/}).click();
+  await page.locator('.shell').waitFor();
+  pageRequests.length=0;
+  await page.locator('.topbar a[href="/studio-tools"]').click();
+  await page.locator('#reference').waitFor();
   ok(await page.locator('#reference').isVisible()&&await fits(page),width+' px reference-first studio');
-  await page.locator('#basicMode').click();
+  ok(await page.locator('h1').innerText()==='기획·대본'&&await page.locator('#reports,#tabs,#basicMode,#refMode,#metricForm').count()===0&&!pageRequests.includes('/api/performance-report')&&!pageRequests.includes('/reports.js'),width+' px top shortcut opens only the planner');
+  ok(await page.locator('[data-source]').count()===4&&await page.locator('#openTopic').isHidden()&&await page.locator('#reelUrl').isVisible(),width+' px one source row and no redundant mode switch');
+  await page.locator('[data-source=text]').click();
+  await page.locator('#spoken').fill('원본 대사를 유지합니다.');
+  await page.locator('#openTopic').click();
+  await page.locator('#backToText').click();
+  ok(await page.locator('#spoken').inputValue()==='원본 대사를 유지합니다.'&&await fits(page),width+' px topic helper returns to text without losing the original');
+  await page.locator('#openTopic').click();
   await page.locator('#brandReference summary').click();
   ok((await page.locator('#brandGuide').innerText()).includes('차분한 설명'),width+' px private brand reference available');
   const clientName='예시 '+width,title='예시 영상 '+width;
@@ -174,7 +204,8 @@ try{
    return route.fulfill({json:{...plan,mode:'ai',quality:{heads:['예시'],points:['공간','손잡이'],proof:['여기다'],selection:'예시',goal:'구매',issues:['주문 경로 확인']},speechGuide:speechGuide(30),concept:'예시',review:'모의 검토 '+requests.length}});
   });
   await aiPage.goto(base+'/?next=plan');
-  await aiPage.locator('#basicMode').click();
+  await aiPage.locator('[data-source=text]').click();
+  await aiPage.locator('#openTopic').click();
   await aiPage.locator('#mode').selectOption('ai');
   for(const [key,value] of Object.entries({topic:title,problem:'어떤 손잡이가 편한가요?',benefit:'손에 맞게 선택'})){
    await aiPage.locator('#planForm [name="'+key+'"]').fill(value);
@@ -538,8 +569,9 @@ try{
   await save(page);
   await customer.reload();
   await customer.getByRole('link',{name:/완성본/}).waitFor();
-  await page.locator('.topbar a[href="/studio-tools"]').click();
-  await page.locator('#reportTab').click();
+  await page.goto(base+'/studio-tools#report');
+  await page.locator('#insight').filter({hasText:/등록된 성과|콘텐츠·플랫폼/}).waitFor();
+  ok(page.url()===base+'/reports'&&await page.locator('#metricForm').isVisible(),width+' px legacy report link opens independent reporting after authentication');
   await page.locator('#metricContent').selectOption({label:clientName+' · '+title});
   await page.locator('#metricForm [name=views]').fill(String(width));
   await page.locator('#metricForm [name=shared]').check();
@@ -548,6 +580,7 @@ try{
   await customer.getByRole('link',{name:'성과 보고서'}).click();
   await customer.locator('#reportRows').getByText(title,{exact:true}).waitFor();
   ok(await customer.locator('#reportRows tr').count()===1&&await customer.locator('#metricForm').isHidden(),width+' px delivered file and own read-only report');
+  ok(customer.url()===base+'/reports'&&await customer.locator('h1').innerText()==='월간 성과 보고서'&&await customer.locator('#planForm,#reference,#metricForm').count()===0,width+' px customer report has no editing UI or script maker');
   await back();await nav('clients');
   await clientCard.locator('[data-action="access"]').click();
   await save(page);

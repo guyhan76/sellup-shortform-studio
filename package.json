@@ -1,6 +1,6 @@
 {
   "name": "sellup-shortform-studio",
-  "version": "0.9.14",
+  "version": "0.9.15",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node server.mjs",
     "test": "node test-all.mjs",
-    "check": "node --check server.mjs && node --check test.mjs && node --check db-maintenance.mjs && node --check test-persistence.mjs && node --check drive-links.mjs && node --check test-review.mjs && node --check db-adapter.mjs && node --check test-postgres.mjs && node --check test-all.mjs && node --check finance.mjs && node --check test-finance.mjs && node --check public/import-tools.mjs && node --check public/youtube-captions.js && node --check public/drive-picker.js && node --check public/drive-selection.mjs && node --check reference.mjs && node --check public/link-tools.mjs && node --check reel-source.mjs && node --check public/reference.js && node --check test-reference.mjs && node --check quality.mjs && node --check planning.mjs && node --check test-planning-ai.mjs && node --check performance.mjs && node --check public/studio-tools.js && node --check test-studio-tools.mjs && node --check render-start.mjs && node --check test-render-start.mjs && node --check admin-recovery.mjs && node --check admin-config.mjs && node --check test-admin-config.mjs && node --check brand-assets.mjs && node --check test-brand.mjs && node --check test-drive-ui.mjs && node --check test-workflow.mjs && node --check test-browser.mjs && node --check postgres-backup.mjs && node --check test-backup.mjs",
+    "check": "node --check server.mjs && node --check test.mjs && node --check db-maintenance.mjs && node --check test-persistence.mjs && node --check drive-links.mjs && node --check test-review.mjs && node --check db-adapter.mjs && node --check test-postgres.mjs && node --check test-all.mjs && node --check finance.mjs && node --check test-finance.mjs && node --check public/import-tools.mjs && node --check public/youtube-captions.js && node --check public/drive-picker.js && node --check public/drive-selection.mjs && node --check reference.mjs && node --check public/link-tools.mjs && node --check reel-source.mjs && node --check public/reference.js && node --check test-reference.mjs && node --check quality.mjs && node --check planning.mjs && node --check test-planning-ai.mjs && node --check performance.mjs && node --check public/studio-common.js && node --check public/reports.js && node --check public/studio-tools.js && node --check test-studio-tools.mjs && node --check render-start.mjs && node --check test-render-start.mjs && node --check admin-recovery.mjs && node --check admin-config.mjs && node --check test-admin-config.mjs && node --check brand-assets.mjs && node --check test-brand.mjs && node --check test-drive-ui.mjs && node --check test-workflow.mjs && node --check test-browser.mjs && node --check postgres-backup.mjs && node --check test-backup.mjs",
     "backup:postgres": "node postgres-backup.mjs backup",
     "verify:postgres": "node postgres-backup.mjs verify",
     "restore:local": "node postgres-backup.mjs restore-local",
