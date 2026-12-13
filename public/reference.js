@@ -11,6 +11,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  let connections={},cancelImport=null,undoText=null;
  let loadedUrl='',loadedPlatform='',stale=false;
  let autoCaption=false;
+ let webReel='';
  let src='link',media=null,mediaURL='',busy=false,available=false,step=1,current=null,prior=null;
  const toggle=(id,visible)=>{$(id).hidden=!visible};
  const say=(id,msg)=>{$(id).textContent=msg};
@@ -249,6 +250,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  $('moreSources').onclick=()=>moreSources($('morePanel').hidden);
  function sourceOptions(){
   const link=src==='link',cards=src==='cards',direct=src==='text';
+  speechOptions();
   const tiktok=loadedPlatform==='tiktok'&&!$('publicInfo').hidden;
   toggle('importDrive',connections.drive===true&&!cards);
   toggle('textImport',!cards);
@@ -305,7 +307,53 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   recovery(reel&&!media);
 
  }
+ function currentReel(){
+  const p=src==='link'&&parseReferenceLink(val('reelUrl'));
+  return p?.platform==='instagram'&&p.url.includes('/reel/')?p.url:'';
+ }
+ function speechOptions(){
+  const url=currentReel();
+  toggle('speechHint',!!url&&connections.supadata===true&&!media&&!hasTranscript()&&!stale);
+  const help=$('speechHelp');
+  const anchor=step===2?$('refSummary'):$('mediaStatus');
+  if(help.previousElementSibling!==anchor)anchor.after(help);
+  toggle('speechHelp',!!url&&url===webReel&&!val('spoken')&&!busy&&step!==3);
+ }
+ $('speechSite').onclick=event=>{
+  const url=currentReel();
+  if(!url||url!==webReel||busy||val('spoken')){event.preventDefault();return}
+  if(stale&&hasCopy()&&!confirm('기존 원문과 같은 릴스인가요?')){event.preventDefault();return}
+  stale=false;loadedUrl=url;
+  let copy;
+  try{copy=navigator.clipboard?.writeText(url)}catch{}
+  goSettings('무료 추출기의 대사를 본문에 붙여넣으세요.',true);
+  $('spoken').focus();
+  const manual=()=>{if(currentReel()===url&&step===2&&!val('spoken'))describeSource('링크를 직접 복사해 무료 추출기에 붙여넣으세요.')};
+  if(copy)copy.catch(manual);else manual();
+ };
+ // Called only by the link button after the public lookup. Keep the original
+ // caption and video available even if the optional provider is unavailable.
+ async function addSpeech(url,enabled){
+  if(url!==currentReel()||val('spoken'))return '';
+  webReel=url;
+  if(!enabled||stale||hasTranscript())return '';
+  say('mediaStatus','릴스 음성을 추출하고 있습니다…');
+  let data;
+  try{data=await api('reference/speech',{url,consent:true})}
+  catch(e){return e instanceof TypeError?'연결이 끊겼습니다. 자동 재시도하지 않았습니다.':e.message}
+  if(data?.provider!=='supadata'||data.kind!=='transcript'||typeof data.spoken!=='string'||!data.spoken.trim()||data.spoken.length>9000)
+   return '음성 대사를 확인하지 못했습니다.';
+  if(url!==currentReel()||hasTranscript())return '입력한 원문을 유지했습니다.';
+  loadedUrl=url;webReel='';
+  replaceText(data.spoken.trim());
+  $('voice').checked=false;cost();recovery(false);
+  toggle('fileRow',false);say('mediaStatus','');
+  const note=data.spoken.trim().length<40?'짧은 대사만 감지됐습니다. 원본과 비교해 주세요.':'릴스 음성에서 대사를 추출했습니다.';
+  goSettings(note+(media?' 화면 분석은 자료 변경에서 선택할 수 있습니다.':''));
+  return null;
+ }
  function updateLink(){
+  webReel='';
   recovery(false);say('loadReel','대본 추출하기');
   connectionButtons();
   const link=$('openOriginal'),p=parseReferenceLink(val('reelUrl'));
@@ -555,9 +603,15 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    if(!requested)reason('인스타그램·유튜브·틱톡 공유 링크를 확인하세요.');
 
    const allowTranscript=src==='link'&&requested.platform==='instagram'&&!val('spoken')&&!media;
+   const automatic=allowTranscript&&requested.url===currentReel()&&!$('speechHint').hidden;
    const res=await fetch('/api/reference/link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:requested.url,allowCaption:true,includeVideoCaption:true,allowCards:true,allowTranscript})});
    if(!res.ok){
     const failure=await res.json().catch(()=>null);
+    if(res.status===422&&requested.url===currentReel()){
+     const note=await addSpeech(requested.url,automatic&&failure?.speechFallback===true);
+     if(note===null)return;
+     if(note)reason(note);
+    }
     reason(failure?.error||'원본을 가져오지 못했습니다. 잠시 후 다시 시도하세요.');
    }
    if(res.headers.get('content-type')?.includes('application/json')){
@@ -624,7 +678,9 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
      timeout:'영상 응답 시간이 초과되었습니다.',format:'재생 가능한 영상 파일을 받지 못했습니다.',
      missing:'공개 영상과 자막을 찾지 못했습니다.',unavailable:'공개 영상을 가져오지 못했습니다.'
     };
-    say('mediaStatus','');goSettings(Object.hasOwn(issues,data.mediaIssue)?issues[data.mediaIssue]:'');
+    const note=['missing','expired','format'].includes(data.mediaIssue)?await addSpeech(requested.url,automatic):'';
+    if(note===null)return;
+    say('mediaStatus','');goSettings(note||(Object.hasOwn(issues,data.mediaIssue)?issues[data.mediaIssue]:''));
     return;
    }
    const bundled=res.headers.get('content-type')?.startsWith('multipart/form-data');
@@ -636,7 +692,9 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    if(await preview(blob)){
     loadedUrl=requested.url;
     fillCaption(parts?.get('caption'));say('loadReel','대본 추출하기');
-    if(available)say('mediaStatus','영상 확인 완료 · 추출 비용을 확인해 주세요.');
+    const note=await addSpeech(requested.url,automatic);
+    if(note===null)return;
+    if(note||available)say('mediaStatus',note||'영상 확인 완료 · 추출 비용을 확인해 주세요.');
    }
    toggle('fileRow',!media);updateNext();
   }catch(e){
@@ -789,7 +847,10 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    updateNext();
    if(['reelUrl','spoken','subtitle','action','slides','cardScenes','refCaption','publicTitle'].includes(e.target.id))say('sourceNotice','');
   }
-  if(e.target===$('spoken'))resetTextStatus();
+  if(e.target===$('spoken')){
+   resetTextStatus();
+   if(media&&val('spoken')&&$('voice').checked){$('voice').checked=false;cost()}
+  }
   if(step===2&&$('originalCopy').contains(e.target)){updateNext();describeSource()}
   if(e.target!==$('reviseOK'))$('reviseOK').checked=false;
   if(e.target!==$('cardOK'))$('cardOK').checked=false;

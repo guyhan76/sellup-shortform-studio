@@ -263,10 +263,11 @@ async function embeddedPost(page,fetcher,settings,login){
    if(res.status===429)stop('인스타그램이 요청 횟수를 제한했습니다. 잠시 후 다시 시도하세요.');
    const next=playerURL(res.headers.get('location'),url,code);
    if(!step&&[301,302,303,307,308].includes(res.status)&&next&&next!==url){url=next;continue}
-   return {blocked:true};
+   const prompt=[301,302,303,307,308].includes(res.status)&&/^(?:https:\/\/www\.instagram\.com)?\/accounts\/login(?:\/|\?|$)/.test(res.headers.get('location')||'');
+   return {blocked:true,prompt};
   }
   const html=(await limited(res,4000000)).toString('utf8');
-  if(loginPage(html)||deniedPage(html))return {blocked:true};
+  if(loginPage(html)||deniedPage(html))return {blocked:true,prompt:loginPage(html)&&!deniedPage(html)};
   const post=pageMedia(html,page,false,true);
   // A generic, public player shell sometimes contains no post at all.
   if(!step&&login&&!post.blocked&&!post.identified&&!post.url&&!post.transcript&&!post.track){
@@ -301,6 +302,7 @@ async function publicPost(page,fetcher,settings,allowCards,reader){
   stop(login?signIn:fallback);
  }
  if(embedded.blocked){
+  if(login&&embedded.prompt)loginRequired();
   if(login)stop(signIn);
   return post;
  }
@@ -321,7 +323,7 @@ async function publicPost(page,fetcher,settings,allowCards,reader){
    }
   }
  }
- if(login&&!post.url&&!post.caption)stop(signIn);
+ if(login&&!post.url&&!post.caption)loginRequired();
  return post;
 }
 
@@ -378,10 +380,11 @@ export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards
  if(parsed.platform!=='instagram')return publicInfo(parsed,fetcher);
  const page=parsed.url;
  const settings={redirect:'error',credentials:'omit',signal:AbortSignal.timeout(24000)};
- let caption='',stage='page';
+ let caption='',stage='page',publicPage=false;
  try{
   const post=await publicPost(page,fetcher,settings,allowCards,publicReader);
   stage='metadata';
+   publicPage=!post.blocked;
   caption=post.caption;
   if(post.cards){
    const result={kind:'cards',caption:allowCaption?(caption||'').slice(0,3000):''};
@@ -407,6 +410,8 @@ export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards
   if(settings.signal.aborted)stop('인스타그램 응답이 늦습니다. 잠시 후 다시 시도하세요.');
   if(stage==='page')stop('인스타그램 연결에 실패했습니다. 잠시 후 다시 시도하세요.');
   if(stage==='metadata')stop('이 게시물에서 가져올 수 있는 공개 영상이나 자막이 없습니다.');
+  if(publicPage&&e.issue==='missing'&&page.includes('/reel/'))
+   throw Object.assign(Error(fallback),{status:422,speechFallback:true});
   stop(fallback);
  }
 }

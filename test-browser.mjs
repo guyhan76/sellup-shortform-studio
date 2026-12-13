@@ -11,7 +11,7 @@ const dir=mkdtempSync(join(tmpdir(),'studio-browser-'));
 const base='http://127.0.0.1:4211', password=randomUUID();
 const proc=spawn(process.execPath,['server.mjs'],{stdio:['ignore','ignore','inherit'],env:{
  ...process.env,NODE_ENV:'test',PORT:'4211',HOST:'127.0.0.1',APP_ORIGIN:base,STUDIO_DB_MODE:'sqlite',DB_PATH:join(dir,'db.sqlite'),
- ADMIN_EMAIL:'admin@example.test',ADMIN_PASSWORD:password,STUDIO_AI_ENABLED:'0',
+ ADMIN_EMAIL:'admin@example.test',ADMIN_PASSWORD:password,STUDIO_AI_ENABLED:'0',SUPADATA_API_KEY:'',
  STUDIO_YOUTUBE_CLIENT_ID:'youtube-fixture.apps.googleusercontent.com',GOOGLE_PICKER_CLIENT_ID:'fixture.apps.googleusercontent.com',GOOGLE_PICKER_API_KEY:'only-for-disposable-test',GOOGLE_PICKER_APP_ID:'12345678'
 }});
 const mockPicker=`
@@ -657,6 +657,60 @@ try{
   await ref.locator('#sourceNotes summary').click();await el('cardScenes').fill('');
   await settings();await el('refFormat').selectOption('cardnews');
   ok((await el('refSummary').innerText()).includes('캡션만')&&await el('refFormat').inputValue()==='cardnews'&&!await el('adaptOK').isChecked(),width+' px caption-only cards identify missing copy and require explicit review');
+  // Public speech fallback is optional. All provider and popup traffic is intercepted.
+  let speechCalls=0;
+  await ref.route('**/api/reference/speech',async route=>{
+   speechCalls++;
+   assert.deepEqual(route.request().postDataJSON(),{url:reel,consent:true});
+   if(speechCalls===3)return route.fulfill({status:429,json:{error:'무료 한도를 확인하세요.'}});
+   await route.fulfill({json:{provider:'supadata',kind:'transcript',spoken:'가상 음성 문구'}});
+  });
+  const signInFixture=()=>ref.route('**/api/reference/link',r=>r.fulfill({status:422,json:{error:'로그인 안내',speechFallback:true}}),{times:1});
+  const lookupFixture=async()=>{
+   await ref.reload();
+   await el('reelUrl').fill(reel+'?share=private');
+  };
+  await context.route('https://supadata.ai/instagram-transcript',r=>r.fulfill({contentType:'text/html',body:'<p>Local test only</p>'}));
+  await ref.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copiedFixture=text}}}));
+  await lookupFixture();await signInFixture();await el('loadReel').click();await el('speechSite').waitFor();
+  ok(!speechCalls&&await el('speechHint').isHidden()&&await fits(ref),width+' px no key offers a free web path on the failed Reel only');
+  const popupSpeech=context.waitForEvent('page');
+  await el('speechSite').click();
+  const externalSpeech=await popupSpeech;
+  await externalSpeech.waitForURL('https://supadata.ai/instagram-transcript');
+  await externalSpeech.close();
+  ok(await ref.evaluate(()=>window.copiedFixture)===reel&&await el('spoken').isEditable()&&!await el('spoken').inputValue(),width+' px explicit link copy removes tracking and opens the original editor with no credentials');
+  await el('spoken').fill('직접 넣은 대사');
+  ok(await el('speechSite').isHidden()&&await fits(ref),width+' px pasted original hides extra help');
+  await ref.route('**/api/reference/connections',r=>r.fulfill({json:{supadata:true}}));
+  const connectedFixture=async()=>{await lookupFixture();await el('speechHint').waitFor()};
+  await connectedFixture();await signInFixture();await el('loadReel').click();await el('spoken').waitFor();
+  ok(speechCalls===1&&await el('spoken').inputValue()==='가상 음성 문구'&&await el('refSummary').innerText().then(s=>s.includes('짧은 대사'))&&
+   !await el('voice').isChecked()&&!await el('adaptOK').isChecked()&&await fits(ref),width+' px short public speech is flagged and duplicate voice charges disabled');
+  await el('spoken').fill('직접 수정한 본문');await el('editSource').click();await signInFixture();await el('loadReel').click();await el('reelGuide').waitFor();
+  ok(speechCalls===1&&await el('spoken').inputValue()==='직접 수정한 본문',width+' px preserve manual edits without sending again');
+  const justCaption=()=>ref.route('**/api/reference/link',r=>r.fulfill({json:{kind:'caption',caption:'원본 캡션',mediaIssue:'missing'}}),{times:1});
+  await connectedFixture();await justCaption();await el('loadReel').click();await el('spoken').waitFor();
+  ok(speechCalls===2&&await el('spoken').inputValue()==='가상 음성 문구'&&await el('refCaption').inputValue()==='원본 캡션',width+' px independent caption and speech');
+  await connectedFixture();await justCaption();await el('loadReel').click();await el('speechSite').waitFor();
+  ok(speechCalls===3&&await el('refCaption').inputValue()==='원본 캡션'&&!await el('spoken').inputValue()&&
+   (await el('refSummary').innerText()).includes('무료 한도')&&await fits(ref),width+' px quota failure preserves caption and direct web option without retries');
+  await connectedFixture();
+  await ref.route('**/api/reference/link',r=>r.fulfill({json:{kind:'transcript',spoken:'공개 자막',hasVideo:false}}),{times:1});
+  await el('loadReel').click();await el('spoken').waitFor();
+  ok(speechCalls===3&&await el('spoken').inputValue()==='공개 자막',width+' px free public captions win without provider traffic');
+  await connectedFixture();
+  await el('loadReel').click();await el('reelGuide').waitFor();
+  ok(speechCalls===3,width+' px no automatic provider request after explicit refusal');
+  await el('reelUrl').fill(youtube);
+  ok(await el('speechHint').isHidden()&&await el('speechSite').isHidden(),width+' px changing platform clears all Reel helpers');
+  await connectedFixture();
+  await ref.route('**/api/reference/link',r=>r.fulfill({contentType:response.headers.get('content-type'),body:bundledBody}),{times:1});
+  await el('loadReel').click();await el('spoken').waitFor({timeout:16000});
+  await el('editSource').click();
+  ok(speechCalls===4&&await el('preview').isVisible()&&!await el('voice').isChecked()&&
+   await el('refCaption').inputValue()==='영상에 딸린 공개 캡션'&&!await el('extractOK').isChecked()&&reads===1,
+   width+' px video still available for optional frame analysis, no paid extraction');
   await ref.close();
 
   await back();
