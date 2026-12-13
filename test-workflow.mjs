@@ -168,6 +168,10 @@ try{
  ok((await getShared()).progress.script.approved&&!(await getShared()).progress.video,'Script approval is separate');
  await put({op:'draft',kind:'video',url:folder('oops')},400);
  await put({op:'draft',kind:'video',url:clip('v1')});
+ await put({op:'deliver',key:'video-1',share:true},409);
+ const beforeVideo=(await state(admin)).contents.find(x=>x.id===identity.id);
+ await request(admin,'contents',{...beforeVideo,stage:'납품 완료',final:clip('v1'),deliveredOn:day},409);
+ ok((await getShared()).stage==='승인 완료'&&!((await getShared()).final),'Script approval does not release an unapproved video draft');
  await send('video-1');
  await put({op:'note',via:'카카오톡',feedback:'외부 장면 교체',key:'video-1',request:true});
  ok((await getShared()).stage==='수정 요청'&&!JSON.stringify(await getShared()).includes('외부 장면 교체'),'External request closes the right round without impersonating the customer');
@@ -182,7 +186,14 @@ try{
  const approvedItem=(await state(admin)).contents.find(x=>x.id===identity.id);
  ok(approvedItem.progress.script.approved&&approvedItem.progress.video.approved&&approvedItem.reviewUrl===clip('v1')&&approvedItem.reviewHistory[1].kind==='video','Restoring an old video creates a new approved cut without losing script approval');
  const ready={...approvedItem,stage:'납품 완료',final:clip('v1'),raw:folder('shoots'),deliveredOn:day};
- await request(admin,'contents',ready);
+ await put({op:'deliver',key:'video-2',share:true},409);
+ await put({op:'deliver',key:'video-3',share:false},409);
+ await put({op:'deliver',key:'video-3',share:true});
+ const deliveredItem=await getShared();
+ ok(deliveredItem.final===clip('v1')&&deliveredItem.deliveredOn&&deliveredItem.stage==='납품 완료','One-step delivery uses the exact approved version with explicit confirmation');
+ await put({op:'deliver',key:'video-3',share:true},409);
+ const deliveredState=(await state(admin)).contents.find(x=>x.id===identity.id);
+ await request(admin,'contents',{...deliveredState,raw:folder('shoots')});
  await request(admin,'contents',{...ready,stage:'기획'},409);
  const history=await loadBook();
  ok(history.rounds.length===7&&history.notes.length===2&&history.versions.find(v=>v.key==='final-1').videoKey==='video-3'&&history.versions.find(v=>v.key==='video-3').scriptKey==='script-4','Delivery and raw footage have separate records with the exact versions and feedback');

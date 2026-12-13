@@ -201,6 +201,17 @@ async function productionAction(f,u){
   return {...book,legacy:history.filter(h=>!linked.has(h.version)).map(h=>({...h,ts:Number(h.ts)})),
    title:c.title,progress:summary(c,true,version,[]),stage:c.stage,shared:c.shared};
  }
+ if(f.op==='deliver'){
+  const progress=summary(c,true,version,[]);
+  const book=readBook(c,version);
+  if(f.token!==book.token||book.active.video!==f.key||!progress.video?.approved||
+    c.stage!=='승인 완료'||!c.reviewUrl||!c.shared||f.share!==true)
+   fail(409,'고객이 승인한 영상과 납품 여부를 다시 확인하세요.');
+  const saved=await saveRecord('contents',{...c,stage:'납품 완료',final:c.reviewUrl,
+   deliveredOn:c.deliveredOn||new Date(Date.now()+9*3600000).toISOString().slice(0,10)},u);
+  await audit(u,'production_deliver',id);
+  return {productionToken:saved.productionToken};
+ }
  changeBook(c,f,version,{txt,url,select,assert});
  await db.prepare('UPDATE contents SET shared=?,payload=? WHERE id=? AND client_id=?').run(c.shared?1:0,JSON.stringify(c),id,c.clientId);
  await audit(u,'production_'+f.op,id);

@@ -28,7 +28,7 @@ function record(b,c,ts){
   const url=c[assetField[kind]]||'';
   if(!url){delete b.active[kind];continue}
   const last=entry(b,b.active[kind]);
-  if(last?.url!==url){
+  if(last?.url!==url||kind==='final'&&last.videoKey!==b.active.video&&last.url===c.reviewUrl){
    const info=kind==='raw'?{}:{scriptKey:b.active.script};
    if(kind==='final')info.videoKey=b.active.video;
    b.active[kind]=add(b,kind,{url},ts,info);
@@ -65,7 +65,10 @@ function validateRelease(b,c){
   if(b.rounds.some(r=>r.kind===kind)&&!approved(b,kind))
    conflict(kind==='video'?'최신 영상 승인을 먼저 받아 주세요.':'최신 대본 승인을 먼저 받아 주세요.');
  }
- if(b.active.video&&!approved(b,'video'))conflict('현재 영상의 검수가 필요합니다.');
+ if(latest(b,'video')&&!approved(b,'video'))conflict('대본 승인과 영상 승인은 별도입니다. 검수할 영상을 먼저 요청하세요.');
+ const final=entry(b,b.active.final);
+ if(final&&final.videoKey!==b.active.video&&b.active.video)
+  conflict('이전 납품본이 연결되어 있습니다. 이번 승인 영상에 맞는 납품 파일을 확인하세요.');
 }
 // Normal content edits are journaled too, including edits outside the new dialog.
 export function capture(c,old,f,oldVersion){
@@ -116,7 +119,8 @@ export function summary(c,admin,version,history){
  for(const kind of ['script','video']){
   const active=entry(b,b.active[kind]);
   if(active)result[kind]={n:active.n,approved:approved(b,kind)};
-  if(admin&&latest(b,kind)?.key!==b.active[kind]&&latest(b,kind))result[kind+'Draft']=latest(b,kind).n;
+  const last=latest(b,kind);
+  if(admin&&last&&last.key!==b.active[kind]&&!b.rounds.some(r=>r.key===last.key))result[kind+'Draft']=last.n;
  }
  return result;
 }
@@ -174,6 +178,10 @@ export function changeBook(c,f,version,{txt,url,select,assert}){
   if(v.kind==='video'&&b.rounds.some(r=>r.kind==='script')&&!approved(b,'script'))
    conflict('대본 검수를 먼저 마쳐 주세요.');
   if(c.shared&&c.stage==='고객 검수')conflict('지금 검수 중입니다. 고객 의견을 기다리거나 콘텐츠에서 검수를 종료하세요.');
+  // A new review must never silently re-publish a past delivery.
+  if(c.final&&(c.deliveredOn||['납품 완료','게시 완료'].includes(c.stage))){
+   c.final='';delete b.active.final;
+  }
   if(v.kind==='script'){
    Object.assign(c,snapshot(v));
    if(v.key!==b.active.script){c.reviewUrl='';delete b.active.video}

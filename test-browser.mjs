@@ -375,6 +375,10 @@ try{
   await el('backToBrief').click();await el('spoken').fill('아직 각색하지 않은 편집 문장');
   await el('adaptPanel').getByRole('button',{name:'작성된 기획 대본 보기'}).click();
   await el('refConfirm').click();await el('refSaved').filter({hasText:'확정 저장했습니다'}).waitFor();
+  const firstHistoryLink=await el('refSaved').locator('a').getAttribute('href');
+  await el('refHead').fill('이번 수정안 확인');
+  await el('refConfirm').click();await el('refSaved').filter({hasText:'내부 수정본을 저장'}).waitFor();
+  ok(await el('refSaved').locator('a').getAttribute('href')===firstHistoryLink,width+' px post-save edits reuse one production record');
   await ref.reload();
   await el('planClient').selectOption({label:clientName});await el('archiveToggle').click();
   await ref.locator('[data-filter=pair]').click();await el('archiveQuery').fill('팔자주름');
@@ -383,6 +387,12 @@ try{
   ok(fixture.body.every(s=>confirmedText.includes(s))&&confirmedText.indexOf(fixture.body[2])<confirmedText.indexOf(fixture.body[3])&&!(await el('archiveText').innerText()).includes('팔자주름'),width+' px saved final script retrieved after reload');
   await el('viewOriginal').click();
   ok((await el('archiveText').innerText()).includes('팔자주름')&&!(await el('archiveText').innerText()).includes('아직 각색하지')&&await fits(ref),width+' px source and generated copy stay bound across edits and reload');
+  const productionHref=await el('archiveTitle').locator('a').getAttribute('href');
+  const journalPage=await context.newPage();
+  await journalPage.goto(base+productionHref);
+  await journalPage.locator('[data-version="script-3"]').waitFor({timeout:9000});
+  ok(firstHistoryLink===productionHref&&await journalPage.locator('.source-card').isVisible()&&await fits(journalPage,'dialog'),width+' px planner and archive lead to same reference, first plan and revisions');
+  await journalPage.close();
   await el('archiveQuery').fill('없는 문구 abcde');
   ok(await el('archiveView').isHidden()&&!await el('archiveList').locator('button').count(),width+' px clear stale detail on search');
   await ref.reload();
@@ -845,6 +855,10 @@ try{
    await page.locator('tr').filter({hasText:title}).getByText(round===1?'수정 요청':'승인 완료',{exact:true}).waitFor();
   }
   ok(await customer.getByRole('button',{name:'검수 이력'}).isVisible(),width+' px change request and reapproval on separate sessions');
+  await historyButton.click();
+  await work('deliver').click();
+  ok((await dlg.locator('a').getAttribute('href')).includes('/clip2/'),width+' px delivery offers only the approved cut');
+  await dlg.locator('.dialog-foot [data-action=close-dialog]').click();
   await edit();
   await field('stage').selectOption({label:'납품 완료'});
   await field('final').fill('https://drive.google.com/file/d/final'+width+'/view');
