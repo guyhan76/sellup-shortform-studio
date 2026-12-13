@@ -5,12 +5,12 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  const panel=$('reference');
  let video=$('preview');
  const channels={instagram:'인스타그램 릴스',youtube:'유튜브 쇼츠',tiktok:'틱톡'};
- const inputs=['publicTitle','spoken','subtitle','action','slides','cardScenes','refCaption','refTopic','refFacts','refRoute','refTarget','refTone','refChanges'];
- const fields=['refTitle','refHead','refBody','refCTA','refPost'];
+ const inputs=['originalTitle','publicTitle','spoken','subtitle','action','slides','cardScenes','refCaption','refTopic','refFacts','refRoute','refTarget','refTone','refChanges'];
+ const fields=['refTitle','refHead','refIntro','refTransition','refBody','refCTA','refPost'];
  const read=()=>Object.fromEntries(fields.map(k=>[k,val(k)]));
  let connections={},cancelImport=null,undoText=null;
  let loadedUrl='',loadedPlatform='',stale=false;
- let linkChecked=false,driveFallback=false,captionOpen=false,autoCaption=false;
+ let autoCaption=false;
  let src='link',media=null,mediaURL='',busy=false,available=false,step=1,current=null,prior=null;
  const toggle=(id,visible)=>{$(id).hidden=!visible};
  const say=(id,msg)=>{$(id).textContent=msg};
@@ -36,19 +36,23 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   frame.src='https://www.tiktok.com/player/v1/'+id+'?autoplay=0&description=1&closed_caption=1';
   $('watchBox').replaceChildren(frame);
   say('watchTikTok','플레이어 닫기');$('watchTikTok').setAttribute('aria-expanded','true');
-  showTranscript();
+
  };
  function showStep(n){
   stopPlayer();
-  step=n;back.hidden=back2.hidden=!current;
+  step=n;
+  const place=n===1&&src==='text'?'directPlace':'originalPlace';
+  if($('originalCopy').parentElement!==$(place))$(place).append($('originalCopy'));
+  sourceOptions();
+  back.hidden=back2.hidden=!current;
   ['sourcePanel','adaptPanel','refResult'].forEach((id,i)=>{
    toggle(id,n===i+1);
    const el=$('stages').children[i];
    if(n===i+1)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current');
   });
-  $('cardOK').checked=$('adaptOK').checked=$('extractOK').checked=false;
+  $('reviseOK').checked=$('cardOK').checked=$('adaptOK').checked=$('extractOK').checked=false;
   if(n===2)say('adaptStatus',available?'':'AI를 사용할 수 없습니다. ‘대본 직접 입력’에서 주제로 무료 초안을 만들 수 있습니다.');
-  if(!busy)panel.scrollIntoView({block:'start'});
+  panel.scrollIntoView({block:'start'});
  }
  function topicDraft(open){
   if(busy||legacyBusy())return;
@@ -67,7 +71,8 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   $('planClient').disabled=busy||legacyBusy();
   $('refSave').disabled=busy||!!current?.saved;
   $('adaptScript').disabled=busy||!available;
-  $('extractReel').disabled=busy||!available;
+  $('runRevision').disabled=busy||!available;
+  $('extractReel').disabled=busy||!available||!media;
   $('extractCards').disabled=busy||!available||!hasPhotos();
   video.controls=!busy;
   sourceOptions();
@@ -76,7 +81,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   if(busy||legacyBusy())return;
   busy=true;controls();say(status,progress);
   try{await fn()}catch(e){say(status,e.message||'처리하지 못했습니다. 입력을 확인하세요.')}
-  finally{busy=false;controls();$('cardOK').checked=$('extractOK').checked=$('adaptOK').checked=false}
+  finally{busy=false;controls();$('reviseOK').checked=false;$('cardOK').checked=$('extractOK').checked=$('adaptOK').checked=false}
  }
  let photos=[],captionImage=null;
  const hasPhotos=()=>!!photos.length||!!captionImage;
@@ -86,8 +91,8 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   if(captionImage)$('captionPreview').src=captionImage;else $('captionPreview').removeAttribute('src');
   const summary=[photos.length?'사진 '+photos.length+'장':'',captionImage?'캡션 캡처 1장':''].filter(Boolean).join(' · ');
   say('cardCount',summary);
-  say('cardConsent',summary+'을 OpenAI로 전송하고 분석 비용이 발생하는 데 동의합니다. 요청 1건');
-  say('extractCards',photos.length?(captionImage?'문구·사진 설명·캡션 추출':'문구·사진 설명 추출'):'캡션 추출');
+  say('cardConsent',summary+' · OpenAI 전송 및 추출 비용 1건에 동의합니다.');
+
   $('cardStrip').replaceChildren(...photos.map((url,i)=>{
    const box=document.createElement('figure'),img=new Image(),label=document.createElement('figcaption'),actions=document.createElement('div');
    img.loading='lazy';img.src=url;img.alt='카드뉴스 '+(i+1)+'장';
@@ -114,7 +119,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  }
  function replaceCopy(){
   if((val('slides')||val('cardScenes'))&&!confirm('사진이나 순서를 바꾸면 장별 문구와 사진 설명이 초기화됩니다. 계속할까요?'))return false;
-  $('slides').value=$('cardScenes').value='';updateNext();
+  $('originalTitle').value=$('slides').value=$('cardScenes').value='';updateNext();
   return true;
  }
  $('clearCards').onclick=()=>{
@@ -180,24 +185,21 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    if(captionImage)body.captionImage=captionImage.split(',')[1];
    const result=await api('reference/cards',body);
    if(result.count!==photos.length)reason('장수를 확인할 수 없습니다. 입력은 유지됩니다.');
-   if(photos.length){$('slides').value=result.slides;$('cardScenes').value=result.scenes}
+   if(photos.length){$('originalTitle').value=result.title||'';$('slides').value=result.slides;$('cardScenes').value=result.scenes}
    if(captionImage&&result.caption){$('refCaption').value=result.caption;autoCaption=false}
    say('cardStatus',captionImage&&!result.caption?'캡션을 읽지 못했습니다. 기존 캡션은 유지됩니다.':'추출 완료 · 원문과 사진 설명을 확인하세요.');
    say('sourceNotice','');updateNext();
+   goSettings(captionImage&&!result.caption?'캡션은 확인되지 않았습니다.':'');
   });
  };
 
  const hasTranscript=()=>['spoken','subtitle','action'].some(val);
- function showTranscript(visible=true){
-  toggle('reelText',visible);
-  toggle('textImport',visible||!!media);
- }
  function clearVideo(){
   video.pause();video.removeAttribute('src');video.load();
   if(mediaURL)URL.revokeObjectURL(mediaURL);
   media=null;mediaURL='';$('reelFile').value='';$('extractOK').checked=false;
   toggle('previewBox',false);say('mediaStatus','');
-  showTranscript(src==='text'||hasTranscript());
+
  }
  function wipe(){
   clearVideo();
@@ -212,44 +214,63 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  function source(kind,force=false,keepLink=false){
   if(!force&&src===kind)return true;
   const linked=keepLink||(['link','cards'].includes(src)&&['link','cards'].includes(kind));
-  const clear=['publicTitle','spoken','action','subtitle','slides','cardScenes',...(linked?[]:['refCaption','reelUrl'])];
+  const clear=['originalTitle','publicTitle','spoken','action','subtitle','slides','cardScenes',...(linked?[]:['refCaption','reelUrl'])];
   if(!force&&(media||hasPhotos()||clear.some(val))&&
     !confirm('참고 자료를 바꾸면 현재 사진·영상과 장별 원문이 초기화됩니다. 계속할까요?'))return false;
   clearVideo();resetCards();
-  linkChecked=driveFallback=captionOpen=false;
+  moreSources(kind==='text');$('sourceNotes').open=kind==='text';
   if(!linked)autoCaption=false;
   for(const k of clear)$(k).value='';
   loadedUrl=loadedPlatform='';stale=false;toggle('publicInfo',false);
   $('textFile').value='';resetTextStatus();
-  $('voice').checked=true;cost();
-  src=kind;showTranscript(kind==='text');updateLink();updateNext();
+  $('voice').checked=$('visual').checked=true;cost();
+  src=kind;
+  $(kind==='text'?'directPlace':'originalPlace').append($('originalCopy'));
+  $('originalTitleRow').after($('publicInfo'));
+  updateLink();updateNext();
   for(const b of panel.querySelectorAll('[data-source]'))b.setAttribute('aria-pressed',String(b.dataset.source===kind));
   toggle('openTopic',kind==='text');
-  toggle('fileRow',kind==='file');toggle('linkRow',kind==='cards'||kind==='link');toggle('switchCards',false);
+  toggle('fileRow',kind==='file');toggle('linkRow',kind==='link');toggle('switchCards',false);
   toggle('reelInput',kind!=='cards');
   for(const id of ['cardInput','slidesRow','scenesRow'])toggle(id,kind==='cards');
-  $('refFormat').value=kind==='cards'?'cardnews':'shortform';
-  toggle('channelRow',kind!=='cards');toggle('durationRow',kind!=='cards');toggle('refStyleRow',kind!=='cards');say('sourceNotice','');
+  $('refFormat').value='shortform';$('refFormat').onchange();say('sourceNotice','');
   return true;
  }
  $('switchCards').onclick=()=>source('cards');
  for(const b of panel.querySelectorAll('[data-source]'))b.onclick=()=>source(b.dataset.source);
  $('refFormat').onchange=()=>{for(const id of ['durationRow','refStyleRow','channelRow'])toggle(id,val('refFormat')==='shortform')};
- $('removeReel').onclick=()=>{clearVideo();toggle('fileRow',true);driveFallback=linkChecked;sourceOptions()};
- function sourceOptions(){
-  const link=src==='link';
-  const showCaption=!link||captionOpen||!!val('refCaption');
-  toggle('importDrive',connections.drive===true&&(src==='file'||src==='text'||(link&&driveFallback)));
-  toggle('captionRow',showCaption);
-  toggle('addCaption',link&&linkChecked&&!showCaption&&!(loadedPlatform==='tiktok'&&!$('publicInfo').hidden));
-  say('captionLabel',link&&autoCaption?'게시물 캡션':'게시물 캡션 (선택)');
+ $('removeReel').onclick=()=>{clearVideo();toggle('fileRow',true);sourceOptions()};
+ function moreSources(open){
+  toggle('morePanel',open);
+  $('moreSources').setAttribute('aria-expanded',String(open));
+  if(!open)stopPlayer();
  }
- $('addCaption').onclick=()=>{captionOpen=true;sourceOptions();$('refCaption').focus()};
- $('refCaption').oninput=()=>{autoCaption=false;captionOpen=true};
+ $('moreSources').onclick=()=>moreSources($('morePanel').hidden);
+ function sourceOptions(){
+  const link=src==='link',cards=src==='cards',direct=src==='text';
+  const tiktok=loadedPlatform==='tiktok'&&!$('publicInfo').hidden;
+  toggle('importDrive',connections.drive===true&&!cards);
+  toggle('textImport',!cards);
+  toggle('captionUpload',cards);toggle('manualCards',cards);
+  toggle('originalTitleRow',loadedPlatform!=='youtube'||$('publicInfo').hidden);
+  toggle('captionRow',!tiktok);
+  toggle('videoNotes',!cards);
+  toggle('reelText',!cards);
+  toggle('sourceNotes',direct||cards||hasTranscript()||step===2);
+  $('sourceNotes').querySelector('summary').textContent=cards?'이미지 설명':'화면 자막·장면';
+  toggle('loadReel',link&&!media);
+  toggle('extractReel',!!media||src==='file');
+  toggle('extractCards',cards);
+  const copy=hasTranscript()||val('slides')||val('cardScenes')||val('publicTitle')||val('refCaption');
+  toggle('refNext',direct||!!copy);
+  $('refNext').classList.toggle('primary',direct&&!media);
+  $('spoken').placeholder=direct?'대사를 입력하거나 붙여넣으세요.':'확인된 대사가 없습니다. 직접 보완할 수 있습니다.';
+ }
+ $('refCaption').oninput=()=>{autoCaption=false};
  function setCaption(text){
   $('refCaption').value=typeof text==='string'?text.slice(0,3000):'';
   autoCaption=!!val('refCaption');
-  captionOpen=false;
+
  }
  function fillCaption(text){
   if(typeof text==='string'&&text.trim()&&(!val('refCaption')||autoCaption))setCaption(text);
@@ -267,20 +288,20 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  function recovery(show){
   $('reelInput').classList.toggle('reelRecovery',show);
   toggle('reelGuide',show);
-  say('videoFileLabel',show?'릴스 영상 · 화면 녹화본 선택':'영상 파일 선택');
+  say('videoFileLabel',show?'영상 또는 녹화본 첨부':'영상 첨부');
  }
  function offerFiles(){
   const p=parseReferenceLink(val('reelUrl'));
-  driveFallback=src==='link'&&!!p&&!media&&!hasTranscript();
+
   const ig=src==='link'&&p?.platform==='instagram';
   const reel=ig&&p.url.includes('/reel/');
   toggle('fileRow',src!=='cards'&&!media);
   toggle('switchCards',ig&&!reel);
   recovery(reel&&!media);
-  showTranscript(src!=='cards'&&(!!p||hasTranscript()));
+
  }
  function updateLink(){
-  recovery(false);say('loadReel','원본 불러오기');
+  recovery(false);say('loadReel','대본 추출하기');
   connectionButtons();
   const link=$('openOriginal'),p=parseReferenceLink(val('reelUrl'));
   stopPlayer();toggle('watchRow',src==='link'&&p?.platform==='tiktok'&&!p.short);
@@ -295,11 +316,11 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   updateLink();
   const next=parseReferenceLink(val('reelUrl'));
   if(next&&next.url===loadedUrl)return;
-  linkChecked=driveFallback=captionOpen=false;
+  $('originalTitle').value='';
   if(autoCaption)setCaption('');
   resetTextStatus();
   if(media)clearVideo();
-  showTranscript(src==='link'&&(next?.platform==='youtube'||hasTranscript()));
+
   if((loadedUrl||next)&&hasCopy())stale=true;
   loadedUrl=loadedPlatform='';$('publicTitle').value='';toggle('publicInfo',false);
   say('mediaStatus','');toggle('fileRow',false);toggle('switchCards',false);
@@ -311,7 +332,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  }
  function replaceText(text,before=$('spoken').value){
   undoText=before;toggle('undoText',before!==text);
-  $('spoken').value=text;showTranscript();
+  $('spoken').value=text;
   $('extractOK').checked=$('adaptOK').checked=false;
   updateNext();say('sourceNotice','');
  }
@@ -443,12 +464,13 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    recovery(false);
    if(src==='link')toggle('fileRow',false);
    if(!keep){
+    $('originalTitle').value='';
     resetTextStatus();
     for(const id of ['spoken','subtitle','action'])$(id).value='';
    }
    if(keep&&val('spoken'))$('voice').checked=false;
    say('videoMeta',Math.ceil(video.duration)+'초 · '+(blob.size/1048576).toFixed(1)+'MB');
-   toggle('previewBox',true);showTranscript(keep);cost();updateNext();say('mediaStatus',available?'':'AI 설정을 확인하거나 대본을 직접 입력하세요.');
+   toggle('previewBox',true);cost();updateNext();say('mediaStatus',available?'':'AI 설정을 확인하거나 대본을 직접 입력하세요.');
    return true;
   }finally{
    $('reelFile').value='';
@@ -463,7 +485,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   try{
    const requested=parseReferenceLink(val('reelUrl'));
    if(!requested)reason('인스타그램·유튜브·틱톡 공유 링크를 확인하세요.');
-   linkChecked=true;
+
    const allowTranscript=src==='link'&&requested.platform==='instagram'&&!val('spoken')&&!media;
    const res=await fetch('/api/reference/link',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:requested.url,allowCaption:true,includeVideoCaption:true,allowCards:true,allowTranscript})});
    if(!res.ok){
@@ -484,13 +506,15 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
      }
      if(val('publicTitle')&&val('publicTitle')!==data.title&&!confirm('수정한 공개 정보를 다시 불러올까요?'))return say('mediaStatus','기존 입력을 유지했습니다.');
      loadedUrl=p.url;loadedPlatform=p.platform;stale=false;
-     linkChecked=true;driveFallback=!media&&!hasTranscript();
+
      $('reelUrl').value=loadedUrl;updateLink();$('publicTitle').value=linkOnly?'':data.title;
-     say('titleLabel',p.platform==='youtube'?'유튜브 영상 제목':'틱톡 게시 문구');
+     say('titleLabel',p.platform==='youtube'?'제목':'캡션');
+     if(p.platform==='tiktok')$('captionRow').before($('publicInfo'));
+     else $('originalTitleRow').after($('publicInfo'));
      toggle('publicInfo',!linkOnly);toggle('fileRow',!media);toggle('switchCards',false);
-     showTranscript();updateNext();say('sourceNotice','');
+     updateNext();say('sourceNotice','');
      if(linkOnly)return say('mediaStatus','공개 문구가 없습니다. 영상을 보며 대사를 적거나 영상·자막 파일을 선택하세요.');
-     say('mediaStatus',(p.platform==='youtube'?'제목':'게시 문구')+'만 불러왔습니다. 대사는 영상이나 자막 파일로 추가하세요.');
+     say('mediaStatus','');goSettings();
      return;
     }
     if(data.kind==='transcript'){
@@ -499,12 +523,12 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
      if(stale&&hasCopy()&&!confirm('입력한 내용이 같은 영상의 원문인가요? 기존 내용을 유지하고 공개 자막을 추가합니다.'))
       return say('mediaStatus','기존 원문을 유지했습니다.');
      loadedUrl=requested.url;stale=false;
-     driveFallback=false;fillCaption(data.caption);
+     fillCaption(data.caption);
      replaceText(data.spoken);
      $('voice').checked=false;cost();
      toggle('fileRow',true);toggle('switchCards',false);recovery(false);
      if(data.hasVideo)say('loadReel','영상도 불러오기');
-     say('mediaStatus','공개 자막을 음성 대사에 입력했습니다. 내용을 확인하세요.');
+     say('mediaStatus','');goSettings('공개 자막을 불러왔습니다.');
      return;
     }
     if(data.kind==='cards'){
@@ -526,7 +550,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
     }
     loadedUrl=requested.url;setCaption(data.caption);
     offerFiles();updateNext();
-    say('mediaStatus','게시물 캡션만 불러왔습니다. 영상 대사는 추출되지 않았습니다.');
+    say('mediaStatus','');goSettings();
     return;
    }
    const bundled=res.headers.get('content-type')?.startsWith('multipart/form-data');
@@ -536,20 +560,20 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    if(src==='cards'&&!source('link',false,true))return say('mediaStatus','기존 카드뉴스를 유지했습니다.');
    toggle('switchCards',false);
    if(await preview(blob)){
-    loadedUrl=requested.url;linkChecked=true;driveFallback=false;
-    fillCaption(parts?.get('caption'));say('loadReel','원본 불러오기');
-    if(available)say('mediaStatus','영상을 불러왔습니다. 추출할 항목을 선택하세요.');
+    loadedUrl=requested.url;
+    fillCaption(parts?.get('caption'));say('loadReel','대본 추출하기');
+    if(available)say('mediaStatus','영상 확인 완료 · 추출 비용을 확인해 주세요.');
    }
    toggle('fileRow',!media);updateNext();
   }catch(e){
-   offerFiles();
+   if(parseReferenceLink(val('reelUrl')))offerFiles();
    reason(e instanceof TypeError?'연결을 확인하고 다시 시도하세요.':e.message);
   }
  });
  function cost(){
   const calls=Number($('voice').checked)+Number($('visual').checked);
   $('extractOK').checked=false;
-  say('extractInfo',calls?'선택한 자료를 OpenAI로 보내고 추출 비용이 발생하는 데 동의합니다. 요청 '+calls+'건':'음성 또는 화면을 선택하세요.');
+  say('extractInfo',calls?'OpenAI 전송 및 추출 비용 '+calls+'건에 동의합니다.':'음성 또는 화면을 선택하세요.');
  }
  $('voice').onchange=cost;$('visual').onchange=cost;
  function base64(bytes){
@@ -602,20 +626,23 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    video.pause();
    const body={consent:true};
    if($('voice').checked){
-    try{body.audio=await monoWav(media)}catch{reason('음성을 읽지 못했습니다. 음성 대사를 해제하고 화면만 추출하거나 대사를 직접 입력하세요.')}
+    try{body.audio=await monoWav(media)}catch{ $('readOptions').open=true;reason('음성을 읽지 못했습니다. 음성 대사를 해제하고 화면만 추출하거나 대사를 직접 입력하세요.')}
    }
    if($('visual').checked)body.frames=await frames();
    say('mediaStatus','원문 추출 중…');
    const r=await api('reference/extract',body);
    for(const k of ['spoken','subtitle','action'])if(typeof r[k]==='string')$(k).value=r[k];
-   showTranscript();updateNext();
+   updateNext();
    if(r.spoken)resetTextStatus();
-   say('mediaStatus',[...r.warnings,'추출한 원문을 확인하고 수정하세요.',body.frames?'화면은 '+body.frames.length+'개 시점만 확인했습니다.':''].filter(Boolean).join('\n'));
+   if(body.frames&&typeof r.title==='string')$('originalTitle').value=r.title;
+   if(!val('refCaption')&&(loadedPlatform!=='tiktok'||$('publicInfo').hidden))fillCaption(r.caption);
+   say('mediaStatus','');
+   goSettings([...(r.warnings||[]),body.frames?'화면 '+body.frames.length+'개 시점 분석':''].filter(Boolean).join(' · '));
   });
  };
 
  function sourceData(){
-  const common={caption:val('refCaption'),signal:val('signal')};
+  const common={title:val('originalTitle'),caption:val('refCaption'),signal:val('signal')};
   if(loadedPlatform&&val('publicTitle'))Object.assign(common,{platform:loadedPlatform,publicTitle:val('publicTitle')});
   const keys=src==='cards'?['slides','cardScenes']:['spoken','subtitle','action'];
   if(!keys.some(val)){
@@ -632,37 +659,49 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   sourceOptions();
   const r=sourceData(),spoken=val('spoken');
   toggle('cleanTimes',!!spoken&&/(?:^|\n)\s*\[?(?:\d{1,2}:)?\d{1,2}:[0-5]\d(?:\]|\s|$)/.test(spoken)&&!!stripTimestamps(spoken));
-  say('refNext',r.kind==='metadata'?infoLabel(r)+'으로 기획하기':r.kind==='caption'?'캡션만으로 각색하기':'원문 확인하고 각색하기');
+  say('refNext',src==='text'?'원문 확인하기':(r.kind==='metadata'?infoLabel(r):r.kind==='caption'?'캡션만':'원문')+' 다시 보기');
  }
  function platform(){return loadedPlatform||(src==='link'?parseReferenceLink(val('reelUrl'))?.platform:'')||''}
  function destination(){
   return val('refFormat')==='cardnews'?'':val('refChannel')||platform();
  }
- function goSettings(revise){
+ function refreshSettings(){
+  const format=val('refFormat')==='cardnews'?'카드뉴스 8장':val('refDuration')+'초';
+  $('briefSettings').querySelector('summary').textContent='기획 설정 · '+format+' · '+val('refGoal');
+ }
+ $('briefSettings').addEventListener('change',refreshSettings);
+ function describeSource(note=''){
+  const r=sourceData();
+  const partial=r.kind==='metadata'||r.kind==='caption';
+  const scope=r.kind==='metadata'?infoLabel(r):'캡션만';
+  const message=partial?scope+' 확인했습니다. 원본 대사는 확인할 수 없습니다.':note;
+  say('refSummary',message);
+  toggle('refSummary',!!message);
+ }
+ function goSettings(note='',manual=false){
   const r=sourceData();
   if(stale&&hasCopy()&&!confirm('새 링크와 입력한 원문이 다를 수 있습니다. 지금 보이는 원문으로 계속할까요?'))return;
   stale=false;
-  const snippet=r.kind==='metadata'?r.publicTitle:r.kind==='caption'?r.caption:r.slides||r.scenes||r.spoken||r.subtitle||r.action;
-  if(!snippet){
-   if(src==='link'&&!linkChecked&&!media)return say('sourceNotice','링크를 넣고 ‘원본 불러오기’를 누르세요.');
-   if(src==='text'||media||(src==='link'&&parseReferenceLink(val('reelUrl'))))showTranscript();
-   return say('sourceNotice',src==='cards'?'사진 문구·설명을 추출하거나 직접 입력하세요.':'대사를 추출하거나 대사·자막·동작 또는 게시물 캡션을 입력하세요.');
+  if(!manual&&!(r.publicTitle||r.caption||r.slides||r.scenes||r.spoken||r.subtitle||r.action)){
+   return say('sourceNotice','레퍼런스 원문을 먼저 입력하세요.');
   }
   say('sourceNotice','');video.pause();
-  const label=src==='cards'?'카드뉴스':loadedPlatform?networks[loadedPlatform]:src==='text'?'직접 입력':
-   src==='file'?'영상 파일':$('openOriginal').href.includes('/reel/')?'릴스':networks[platform()]||'게시물';
-  const scope=r.kind==='metadata'?' '+infoLabel(r):r.kind==='caption'?' 캡션만':'';
-  say('refSummary',label+scope+' · '+r.signal+' 기준\n'+snippet.slice(0,110)+(snippet.length>110?'…':''));
+  refreshSettings();
   $('refChannel').options[0].textContent=platform()?'자동 · '+channels[platform()]:'자동';
-  toggle('reviseRow',revise);
-  $('refChanges').value='';
-  say('adaptScript',revise?'AI 수정안 만들기':'AI 기획 대본 만들기');
+  $('sourceNotes').open=!!(!r.spoken&&!r.slides&&(r.subtitle||r.action||r.scenes));
+  describeSource(note);
   showStep(2);
  }
- $('refNext').onclick=()=>goSettings(false);
- $('editSource').onclick=()=>showStep(1);
- $('backToBrief').onclick=()=>goSettings(false);
- $('refRevise').onclick=()=>goSettings(true);
+ $('manualCards').onclick=()=>{if(src==='cards'){goSettings('',true);$('slides').focus()}};
+ $('refNext').onclick=()=>goSettings();
+ $('editSource').onclick=()=>{showStep(1);updateNext()};
+ $('backToBrief').onclick=()=>goSettings();
+ function revise(open){
+  $('refRevise').setAttribute('aria-expanded',String(open));
+  toggle('reviseRow',open);$('reviseOK').checked=false;say('revisionStatus','');
+  if(open)$('refChanges').focus();
+ }
+ $('refRevise').onclick=()=>revise($('reviseRow').hidden);
  $('refImport').onclick=()=>{
   const c=getClient();
   if(!c||!(c.target||c.tone))return say('adaptStatus','등록된 타겟과 말투가 없습니다.');
@@ -677,6 +716,8 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    if(['reelUrl','spoken','subtitle','action','slides','cardScenes','refCaption','publicTitle'].includes(e.target.id))say('sourceNotice','');
   }
   if(e.target===$('spoken'))resetTextStatus();
+  if(step===2&&$('originalCopy').contains(e.target)){updateNext();describeSource()}
+  if(e.target!==$('reviseOK'))$('reviseOK').checked=false;
   if(e.target!==$('cardOK'))$('cardOK').checked=false;
   if(e.target!==$('adaptOK'))$('adaptOK').checked=false;
   if(e.target!==$('extractOK'))$('extractOK').checked=false;
@@ -684,7 +725,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   if(step===3&&current&&fields.includes(e.target.id)){
    current.edited=true;showQuality('refQuality',current.plan.quality,true);
   }
-  if(step===3&&current?.saved){
+  if(step===3&&current?.saved&&fields.includes(e.target.id)){
    current.saved=false;current.id=crypto.randomUUID();
    say('refSaved','수정한 대본은 새 내부 초안으로 저장됩니다.');controls();
   }
@@ -695,6 +736,12 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  }
  function render(){
   const {plan,values,client,type,format}=current;
+  const cards=format==='cardnews';
+  toggle('introRow',!cards);toggle('transitionRow',!cards);
+  say('bodyLabel',cards?'카드 2~7장':'문제 해결');
+  $('refBody').maxLength=cards?5000:800;
+  $('refBody').rows=cards?10:4;
+  revise(false);$('refChanges').value='';
   for(const k of fields)$(k).value=values[k];
   say('refLabel',client.name+' · '+type+' · '+(current.infoOnly?'공개 문구 기반 · 영상 미확인 · ':'')+(format==='cardnews'?'카드뉴스 8장':(channels[current.channel]||'숏폼')+' '+current.seconds+'초'));
   $('choices').replaceChildren(...plan.headlines.map((h,i)=>{
@@ -714,41 +761,55 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   toggle('refRestore',!!prior);showStep(3);controls();
   panel.scrollIntoView({block:'start'});
  }
- $('adaptScript').onclick=()=>run('adaptStatus','원문의 전개를 분석하고 대본을 쓰고 있습니다…',async()=>{
-  const client=getClient();
-  if(!client)reason('거래처를 먼저 선택하세요.');
-  if(!val('refTopic'))reason('각색할 주제 또는 상품을 입력하세요.');
-  if(!$('adaptOK').checked)reason('전송 전에 비용 동의를 확인하세요.');
-  const b={reference:sourceData(),topic:val('refTopic'),target:val('refTarget'),tone:val('refTone'),facts:val('refFacts'),
-   channel:destination(),route:val('refRoute'),presentation:val('refStyle'),format:val('refFormat'),duration:Number(val('refDuration')),goal:val('refGoal'),type:val('refType'),consent:true};
-  if(!$('reviseRow').hidden){
-   if(!val('refChanges'))reason('수정 요청을 입력하세요.');
-   b.revision={request:val('refChanges'),head:val('refHead'),body:val('refBody'),cta:val('refCTA')};
-  }
-  const plan=await api('reference/plan',b);
-  if(client.id!==getClient()?.id)reason('거래처를 다시 확인하세요.');
-  prior=current?{...current,values:read()}:null;
-  const cards=b.format==='cardnews';
-  const values={refTitle:b.revision?val('refTitle'):b.topic.slice(0,200),refHead:plan.headlines[plan.recommended].text,
-   refBody:plan.body.map((v,i)=>cards?(i+2)+'장 · '+v:v).join('\n\n'),refCTA:plan.cta,refPost:plan.caption};
-  current={id:crypto.randomUUID(),plan,values,client:{id:client.id,name:client.name},type:b.type,infoOnly:b.reference.kind==='metadata',channel:b.channel,format:b.format,seconds:b.duration,saved:false};
-  render();
- });
+ function bodyText(){
+  return current.format==='cardnews'?val('refBody'):
+   ['【인트로】',val('refIntro'),'【문제 해결】',val('refBody'),'【상품 전환】',val('refTransition')].join('\n');
+ }
+ function generate(rewrite){
+  const status=rewrite?'revisionStatus':'adaptStatus';
+  run(status,'기획 대본을 작성하고 있습니다…',async()=>{
+   const client=getClient();
+   if(!client)reason('거래처를 먼저 선택하세요.');
+   if(!$(rewrite?'reviseOK':'adaptOK').checked)reason('전송 전에 비용 동의를 확인하세요.');
+   if(rewrite&&(!current||client.id!==current.client.id))reason('거래처를 다시 확인하세요.');
+   const brief=rewrite?current.brief:{
+    reference:sourceData(),topic:val('refTopic')||'레퍼런스와 같은 주제',target:val('refTarget'),tone:val('refTone'),facts:val('refFacts'),
+    channel:destination(),route:val('refRoute'),presentation:val('refStyle'),format:val('refFormat'),duration:Number(val('refDuration')),goal:val('refGoal'),type:val('refType')};
+   const r=brief.reference;
+   if(!(r.publicTitle||r.caption||r.slides||r.scenes||r.spoken||r.subtitle||r.action))reason('레퍼런스 원문을 먼저 입력하세요.');
+   const b={...brief,consent:true};
+   if(rewrite)b.revision={request:val('refChanges')||'같은 주제로 다른 후킹과 전개를 제안하세요.',title:val('refTitle'),caption:val('refPost'),
+    head:val('refHead'),body:bodyText(),cta:val('refCTA')};
+   const plan=await api('reference/plan',b);
+   if(client.id!==getClient()?.id)reason('거래처를 다시 확인하세요.');
+   const cards=b.format==='cardnews';
+   if(!plan.title||plan.body?.length!==(cards?6:3))reason('새 대본이 불완전해 기존 내용을 유지했습니다.');
+   const values={refTitle:plan.title,refHead:plan.headlines[plan.recommended].text,
+    refIntro:cards?'':plan.body[0],refBody:cards?plan.body.map((v,i)=>(i+2)+'장 · '+v).join('\n\n'):plan.body[1],
+    refTransition:cards?'':plan.body[2],refCTA:plan.cta,refPost:plan.caption};
+   prior=current?{...current,values:read()}:null;
+   current={id:crypto.randomUUID(),plan,brief,values,client:{id:client.id,name:client.name},type:b.type,
+    infoOnly:['metadata','caption'].includes(b.reference.kind),channel:b.channel,format:b.format,seconds:b.duration,saved:false};
+   render();
+  });
+ }
+ $('adaptScript').onclick=()=>generate(false);
+ $('runRevision').onclick=()=>generate(true);
  $('refRestore').onclick=()=>{
   const retained={...current,values:read()};
   current=prior;prior=retained;render();
  };
  function script(){
   const cards=current.format==='cardnews';
-  return ['【헤드카피】', (cards?'1장 · ':'')+val('refHead'),'【본문】',val('refBody'),'【행동문구】',(cards?'8장 · ':'')+val('refCTA')].join('\n\n');
+  return ['【헤드카피】', (cards?'1장 · ':'')+val('refHead'),'【본문】',bodyText(),'【행동문구】',(cards?'8장 · ':'')+val('refCTA')].join('\n\n');
  }
  $('copyScript').onclick=async()=>{
-  try{await navigator.clipboard.writeText(script());say('refSaved','헤드카피·본문·행동문구를 복사했습니다.')}
+  try{await navigator.clipboard.writeText(['【제목】',val('refTitle'),script(),'【캡션】',val('refPost')].join('\n\n'));say('refSaved','제목부터 캡션까지 복사했습니다.')}
   catch{say('refSaved','복사할 수 없습니다. 대본을 직접 선택해 주세요.')}
  };
  $('refSave').onclick=()=>run('refSaved','저장 중…',async()=>{
   if(!current||current.saved||getClient()?.id!==current.client.id)reason('거래처와 대본을 확인하세요.');
-  if(!val('refTitle')||!val('refHead')||!val('refBody')||!val('refCTA'))reason('제목과 대본을 확인하세요.');
+  if(!val('refTitle')||!val('refHead')||!val('refBody')||!val('refCTA')||(current.format!=='cardnews'&&(!val('refIntro')||!val('refTransition'))))reason('제목과 대본을 확인하세요.');
   await api('contents',{id:current.id,clientId:current.client.id,type:current.type,stage:'기획',shared:false,
    title:val('refTitle'),hook:val('refHead'),script:script(),caption:val('refPost')});
   current.saved=true;say('refSaved','내부 기획으로 저장했습니다. 참고 원문은 저장하지 않았습니다.');

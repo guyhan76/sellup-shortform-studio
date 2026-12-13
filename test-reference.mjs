@@ -168,14 +168,14 @@ let sent=0;
 for(const update of [{consent:false},{photos:[] ,captionImage:null},{photos:['foo']},{photos:Array(21).fill(photoInput.photos[0])},{captionImage:'not an image'}])
  await assert.rejects(extractCards({...photoInput,...update},env,()=>{sent++}));
 ok(!sent,'Reject unapproved, oversized or invalid inputs before calling AI');
-const response={cards:[{number:1,copy:'표지',scene:'큰 글자'},{number:2,copy:'',scene:'빨간 컵'}],caption:'캡처 본문'};
+const response={title:'표지',cards:[{number:1,copy:'표지',scene:'큰 글자'},{number:2,copy:'',scene:'빨간 컵'}],caption:'캡처 본문'};
 const recognized=await extractCards(photoInput,env,async(url,opts)=>{
  sent++;const req=JSON.parse(opts.body),content=req.input[0].content;
  assert.equal(req.store,false);assert.ok(!opts.body.includes('secret')&&content[4].text.includes('캡션 캡처'));
  assert.deepEqual(content.filter(x=>x.type==='input_image').map(x=>x.image_url.split(',')[1]),[...photoInput.photos,photoInput.captionImage]);
  return complete(response);
 });
-ok(sent===1&&recognized.slides==='1장 · 표지'&&recognized.scenes.includes('2장 · 빨간 컵')&&recognized.caption==='캡처 본문','One request isolates printed copy, description and caption');
+ok(sent===1&&recognized.title==='표지'&&recognized.slides==='1장 · 표지'&&recognized.scenes.includes('2장 · 빨간 컵')&&recognized.caption==='캡처 본문','One request isolates printed copy, description and caption');
 const ignored=await extractCards({...photoInput,captionImage:null},env,async()=>complete(response));
 ok(!ignored.caption,'Never invent captions from card images');
 const justCaption=await extractCards({...photoInput,photos:[]},env,async()=>complete({...response,cards:[]}));
@@ -196,9 +196,9 @@ const output=await extract(mediaInput,env,async(url,opts)=>{
  }
  const content=JSON.parse(opts.body);
  assert.equal(content.store,false);assert.equal(content.input[0].content[1].type,'input_image');
- return complete({subtitle:'고르는 방법',action:'고개를 젓는다'});
+ return complete({title:'고르는 방법',subtitle:'고르는 방법',action:'고개를 젓는다',caption:'작성자 설명'});
 });
-ok(count===2&&output.spoken==='왜 그럴까요?'&&output.action&&output.subtitle,'Speech and sampled frames returned separately');
+ok(count===2&&output.title==='고르는 방법'&&output.caption==='작성자 설명'&&output.spoken==='왜 그럴까요?'&&output.action&&output.subtitle,'Speech and sampled frames returned separately');
 const partial=await extract(mediaInput,env,async url=>url.endsWith('transcriptions')?new Response('private',{status:403}):complete({subtitle:'제목',action:''}));
 ok(!partial.spoken&&partial.subtitle==='제목'&&partial.warnings.length===1&&!JSON.stringify(partial).includes('private'),'Partial results and safe errors');
 const input={consent:true,reference:{kind:'cards',signal:'댓글',question:'재질은 무엇인가요?',slides:'첫 장은 질문\n둘째 장은 답변',caption:'캡션 별도',spoken:'private'},topic:'캠핑 컵',facts:'접이식 손잡이',format:'shortform',type:'노출형',goal:'저장',duration:30,clientId:'private',url:'private',email:'private'};
@@ -207,7 +207,7 @@ const capBrief=referenceBrief({...input,reference:cap});
 assert.throws(()=>referenceBrief({...input,reference:{...cap,caption:''}}));
 ok(capBrief.reference.kind==='caption'&&!capBrief.reference.spoken&&capBrief.reference.caption===cap.caption,'Caption-only source has no spoken audio or invented video');
 const design={points:['납작하게 접기','작은 가방에 보관'],selection:'가방 안에 넣기',proof:['손잡이를 접어'],path:'',item:'',reward:''};
-const result={design,analysis:{hook:'질문',need:'공간',transition:'비교 후',rhythm:'문답'},target:'캠핑 초보',headlines:['뭘 챙기세요?','가방이 꽉 찼나요?','손잡이 접어 봤어요?'].map(text=>({text,parts:{audience:"",number:"",gain:"",verb:""},empathy:4,benefit:4,curiosity:4,reason:'공감'})),recommended:1,body:['짐이 많아요.','손잡이를 접어 보세요.'],cta:'저장해 주세요.',caption:'다음 캠핑 전 저장해요.',directions:'손을 크게 담는다.',review:'동작 확인'};
+const result={title:'가방에 쏙 들어가는 컵',design,analysis:{hook:'질문',need:'공간',transition:'비교 후',rhythm:'문답'},target:'캠핑 초보',headlines:['뭘 챙기세요?','가방이 꽉 찼나요?','손잡이 접어 봤어요?'].map(text=>({text,parts:{audience:"",number:"",gain:"",verb:""},empathy:4,benefit:4,curiosity:4,reason:'공감'})),recommended:1,body:{intro:'짐이 많아요.',solution:'손잡이를 접어 보세요.',transition:'이 컵도 옆에 들어가요.'},cta:'저장해 주세요.',caption:'다음 캠핑 전 저장해요.',directions:'손을 크게 담는다.',review:'동작 확인'};
 let charged=0;
 const out=await adapt(input,env,async(url,opts)=>{
  charged++;const j=JSON.parse(opts.body);
@@ -215,17 +215,26 @@ const out=await adapt(input,env,async(url,opts)=>{
  ok(['이문공호','전환','원본','단일 CTA','A형','OX','숙제 1','숙제 2','design.proof'].every(t=>j.instructions.includes(t)),'Lecture and format guidance');
  return complete(result);
 });
-ok(charged===1&&out.cta===result.cta,'One call for analysis and script');
+ok(charged===1&&out.cta===result.cta&&out.title===result.title&&out.body.join('|')===Object.values(result.body).join('|'),'One call returns title, three ordered sections, CTA and caption');
+const rewritten=await adapt({...input,revision:{title:'수정한 제목',caption:'수정한 캡션',head:'헤더',body:'직접 적은 본문',cta:'저장하세요',request:'다른 장면'}},env,async(url,opts)=>{
+ const j=JSON.parse(opts.body),schema=j.text.format.schema;
+ assert.deepEqual(schema.properties.body.required,['intro','solution','transition']);
+ assert.ok(schema.required.includes('title')&&j.instructions.includes('body.transition'));
+ const revision=JSON.parse(j.input).revision;
+ assert.equal(revision.title,'수정한 제목');assert.equal(revision.caption,'수정한 캡션');
+ return complete(result);
+});
+ok(rewritten.body[2]===result.body.transition,'Revisions include edited title and caption with the structured body');
 const reel={kind:'reel',action:'손을 든다',signal:'조회수'};
 ok(referenceBrief({...input,reference:reel}).reference.action==='손을 든다','Silent action references');
 for(const patch of [{consent:false},{reference:{...reel,action:''}},{reference:{...input.reference,slides:''}},{duration:55},{topic:''}]){
  await assert.rejects(adapt({...input,...patch},env,async()=>{charged++}));
 }
 ok(charged===1,'Incomplete source never sent');
-for(const patch of [{recommended:4},{body:[]},{caption:'가격 9000원'},{cta:'무조건 성공'}])await assert.rejects(adapt(input,env,async()=>complete({...result,...patch})));
+for(const patch of [{title:''},{title:'9000원'},{body:{...result.body,transition:''}},{recommended:4},{body:[]},{caption:'가격 9000원'},{cta:'무조건 성공'}])await assert.rejects(adapt(input,env,async()=>complete({...result,...patch})));
 ok(true,'Invalid composition and unsupported claims blocked');
 const same='오늘은 매일 출근할 때 가방에 챙길 물건을 하나씩 자세히 살펴봐요.';
-await assert.rejects(adapt({...input,reference:{...reel,spoken:same}},env,async()=>complete({...result,body:[same,'다음']})));
+await assert.rejects(adapt({...input,reference:{...reel,spoken:same}},env,async()=>complete({...result,body:{...result.body,solution:same}})));
 ok(true,'Reject long copied reference lines');
 await assert.rejects(adapt({...input,format:'cardnews'},env,async()=>complete(result)));
 const cards=await adapt({...input,format:'cardnews'},env,async()=>complete({...result,body:Array.from({length:6},(_,i)=>'카드 '+i)}));
@@ -235,7 +244,11 @@ const ref={...input,presentation:'2인 대화형',goal:'댓글',route:'댓글 �
 const dialogue={...result,body:['[친구] 컵이 또 걸려?','[진행자] 손잡이가 튀어나와서 가방 지퍼가 안 닫히잖아.','[진행자] 손잡이를 접어 봐. 아까 튀어나오던 부분이 컵 옆에 딱 붙었지? 가방 옆 칸에 쏙 들어가고 지퍼가 끝까지 닫혀.','[친구] 그럼 내 컵도 옆에 넣을래.'],
  headlines:['캠핑족, 짐 줄이는 1가지 따라 해요','캠핑족, 짐 줄이는 1가지 볼까요?','캠핑족, 짐 줄이는 1가지 확인해요'].map((text,i)=>({...result.headlines[i],text,parts:{audience:'캠핑족',number:'1가지',gain:'짐 줄이는',verb:['따라 해요','볼까요?','확인해요'][i]}})),
  design:{...design,path:'DM',item:'소풍',reward:'접는 법'},cta:'‘소풍’ 댓글 남기면 접는 법을 DM으로 보내드려요.',caption:'댓글에 ‘소풍’을 남기세요.'};
-const review=async(patch={},settings={})=>(await adapt({...ref,...settings},env,async()=>complete({...dialogue,...patch}))).quality.issues;
+function structuredDialogue(patch){
+ const draft={...dialogue,...patch},lines=draft.body;
+ return {...draft,body:{intro:lines[0],solution:lines.slice(1,-1).join('\n'),transition:lines.at(-1)}};
+}
+const review=async(patch={},settings={})=>(await adapt({...ref,...settings},env,async()=>complete(structuredDialogue(patch)))).quality.issues;
 assert.deepEqual(await review(),[]);
 ok(true,'Two speakers, one comment keyword and confirmed DM reward');
 ok((await review({body:dialogue.body.slice(0,-1)})).some(x=>x.includes('친구')),'Missing friend reaction');
@@ -254,7 +267,7 @@ const fromParts=await adapt(ref,env,async(url,opts)=>{
  const schema=JSON.parse(opts.body).text.format.schema;
  assert.equal(Object.keys(schema.properties).at(-1),'design');
  assert.equal('text' in schema.properties.headlines.items.properties,false);
- return complete({...dialogue,headlines:fragmentHead});
+ return complete(structuredDialogue({headlines:fragmentHead}));
 });
 ok(fromParts.headlines[1].text==='캠핑족, 짐 줄이는 1가지 볼까요?'&&!fromParts.quality.issues.length,'Reference uses the same four fragments as the direct editor');
 const early=await review({headlines:dialogue.headlines.map(h=>({...h,text:h.text+' 더 알고 싶으면 댓글을 남겨요'})),body:['[자막] 어떤 컵이 편할까요?',...dialogue.body.slice(0,-1),'[친구] 다른 건요?','[진행자] 댓글 남겨 주세요.']});

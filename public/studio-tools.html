@@ -103,106 +103,135 @@ main{max-width:890px}
 #backToText{margin-top:16px}
 #reference #openTopic{color:#24272b;background:#f7f8fa}
 @media(max-width:400px){#reference .connections button{flex:1 1 100%}}
+#reference #moreSources{border:0;color:#545a62;letter-spacing:2px;min-width:44px}
+#sourcePanel .split h2,#adaptPanel .split h2,#refResult .split h2{margin:0}
+#sourcePanel>.split{margin-bottom:14px}
+#reference #morePanel,#reviseRow{border-radius:14px;background:#f6f7f9;margin-top:14px;padding:12px}
+#sourcePanel>button,#adaptScript,#runRevision{width:100%;margin-top:12px}
+#reference #originalCopy label,#reference #reviseRow label{margin:14px 0}
+#reference :is(#refIntro,#refCTA,#refTransition,#refPost,#refBody,#originalCopy textarea){min-height:64px;font-weight:400;field-sizing:content}
+#sourcePanel .muted,#reelGuide{font-size:13px;color:#656b74}
+#sourcePanel p:empty{display:none}
+#moreSources[aria-expanded=true]{background:#f0f1f3}
+#reference .briefDivider{margin:24px 0 0;border-top:1px solid #e8e9ec}
+#refResult h3{margin-top:25px;border-left:4px solid #f47920;padding-left:9px}
+#refResult .row{margin-top:10px}
+#refResult .row button{flex:1}
+#refResult #reviseRow .check,#previewBox .check{font-size:13px;line-height:1.5}
+#reference #refSummary{color:#5d6470}
+#reference #readOptions{margin:8px 0}
+#reference #preview{max-height:290px}
+#reference #refResult label{gap:8px}
 </style></head><body><header><img class="brand-logo" src="/brand/sellup-logo.png?v=1" alt="Sellup Labs · AI Marketing Content Studio" width="600" height="148"><a href="/">← 관리센터</a></header><main><h1 id="title">기획·대본</h1>
 <div id="status" class="error" role="alert"></div>
 <section id="planner" hidden><div class="workbar">
  <label class="client">거래처<select id="planClient" name="clientId" form="planForm" required></select></label>
 </div>
 <section id="reference">
- <ol id="stages"><li aria-current="step">1 원문 확인</li><li>2 각색 설정</li><li>3 대본 검토</li></ol>
+ <ol id="stages"><li aria-current="step">1 자료 첨부</li><li>2 원문 확인</li><li>3 기획 대본</li></ol>
  <section class="panel" id="sourcePanel">
-  <h2>어떤 콘텐츠를 참고할까요?</h2>
+  <div class="split"><h2>레퍼런스 대본 추출</h2><button type="button" id="moreSources" aria-label="추가 자료 가져오기" aria-controls="morePanel" aria-expanded="false">•••</button></div>
   <div class="segments sources" aria-label="레퍼런스 종류">
-   <button data-source="link" aria-pressed="true">영상·게시물 링크</button>
-   <button data-source="file" aria-pressed="false">영상 업로드</button>
-   <button data-source="cards" aria-pressed="false">카드뉴스</button>
+   <button data-source="link" aria-pressed="true">링크</button>
+   <button data-source="file" aria-pressed="false">영상</button>
+   <button data-source="cards" aria-pressed="false">카드이미지</button>
    <button data-source="text" aria-pressed="false">대본 직접 입력</button>
   </div>
    <div id="linkRow">
-    <div class="row"><label>인스타그램 · 유튜브 쇼츠 · 틱톡<input id="reelUrl" inputmode="url" type="url" placeholder="공유 링크를 붙여넣으세요" maxlength="2048"></label>
-    <button id="loadReel">원본 불러오기</button></div>
+    <label>인스타그램 · 유튜브 쇼츠 · 틱톡<input id="reelUrl" inputmode="url" type="url" placeholder="공유 링크를 붙여넣으세요" maxlength="2048"></label>
+  </div>
+  <div id="morePanel" hidden>
     <div class="linkInfo"><span id="platformLabel" hidden></span><a id="openOriginal" rel="noopener noreferrer" target="_blank" hidden>원본 보기 ↗</a></div>
-    <p id="youtubeHelp" hidden><a id="youtubePage" target="_blank" rel="noopener noreferrer">YouTube에서 스크립트 확인 ↗</a><br>‘스크립트 표시’가 있으면 대사를 복사해 아래에 붙여넣으세요.</p>
+    <p id="youtubeHelp" hidden><a id="youtubePage" target="_blank" rel="noopener noreferrer">YouTube에서 스크립트 확인 ↗</a></p>
     <div id="watchRow" hidden>
      <button type="button" id="watchTikTok" aria-controls="watchBox" aria-expanded="false">틱톡 영상 보기</button>
      <span>버튼을 누르면 틱톡에 연결됩니다.</span>
      <div id="watchBox"></div>
     </div>
-    <div id="publicInfo" hidden>
-     <label><span id="titleLabel">공개 정보</span><textarea id="publicTitle" maxlength="3000" rows="2"></textarea></label>
-    </div>
-   </div>
-   <p id="mediaStatus" role="status"></p>
-   <button id="switchCards" hidden>카드뉴스 사진으로 계속하기</button>
-  <div id="reelInput">
    <div class="connections">
-    <button type="button" id="openTopic" hidden>주제로 초안 만들기</button>
     <button type="button" id="importYouTube" hidden>내 채널 자막 가져오기</button>
     <button type="button" id="importDrive" hidden>Drive에서 파일 1개 선택</button>
     <button type="button" id="cancelImport" hidden>가져오기 취소</button>
    </div>
+   <div id="textImport">
+     <label class="upload">자막·대본 파일 불러오기<input type="file" id="textFile" accept=".srt,.vtt,.txt"></label>
+     <p class="muted">SRT · VTT · TXT 파일은 이 기기에서 읽습니다.</p>
+   </div>
+    <button type="button" id="manualCards" hidden>카드 문구 직접 입력</button>
+    <label id="captionUpload" class="upload" hidden>캡션 캡처 (선택)<input id="captionFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
+  </div>
+  <p id="mediaStatus" role="status"></p>
+  <p id="textStatus" role="status"></p>
+   <button id="switchCards" hidden>카드이미지로 계속하기</button>
+  <div id="reelInput">
+
    <div id="fileRow" hidden>
-    <label class="upload" for="reelFile"><span id="videoFileLabel">영상 파일 선택</span><input id="reelFile" type="file" accept="video/mp4,video/quicktime,video/webm,.mov,.m4v"></label>
-    <p id="reelGuide" hidden>원본 영상이나 기기 소리가 포함된 화면 녹화본을 선택한 후 ‘레퍼런스 대본 추출’을 누르세요.</p>
+    <label class="upload" for="reelFile"><span id="videoFileLabel">영상 첨부</span><input id="reelFile" type="file" accept="video/mp4,video/quicktime,video/webm,.mov,.m4v"></label>
+    <p id="reelGuide" hidden>화면 녹화 시 기기 소리를 포함해 주세요.</p>
     <p class="muted">최대 3분 · 120MB · 사용 권한이 있는 영상만 선택하세요.</p>
    </div>
    <div id="previewBox" hidden>
     <video id="preview" playsinline controls muted preload="metadata"></video>
     <div class="row"><strong id="videoMeta"></strong><button id="removeReel">영상 지우기</button></div>
-    <div class="row checks">
+    <details id="readOptions"><summary>추출 범위</summary>
      <label class="check"><input type="checkbox" checked id="voice">음성 대사</label>
      <label class="check"><input type="checkbox" checked id="visual">화면 문구·동작</label>
-    </div>
+    </details>
     <label class="check"><input type="checkbox" id="extractOK"><span id="extractInfo"></span></label>
-    <button class="primary" id="extractReel">레퍼런스 대본 추출</button>
-   </div>
-   <div id="textImport" hidden>
-     <label class="upload">자막·대본 파일 불러오기<input type="file" id="textFile" accept=".srt,.vtt,.txt"></label>
-     <p class="muted">SRT · VTT · TXT 파일은 이 기기에서 읽습니다.</p>
-     <p role="status" id="textStatus"></p>
-   </div>
-   <div id="reelText" hidden>
-    <label>음성 대사<textarea id="spoken" maxlength="9000" rows="5" placeholder="대사를 적거나 시간 표시가 있는 자막을 붙여넣으세요."></textarea></label>
-    <button type="button" id="cleanTimes" hidden>대사 시간 표시 정리</button>
-    <button type="button" id="undoText" hidden>대사 되돌리기</button>
-    <label>화면 자막<textarea id="subtitle" maxlength="5000" placeholder="첫 화면의 제목과 주요 자막"></textarea></label>
-    <label>동작·장면 전환<textarea id="action" maxlength="3500" placeholder="예) 항목이 뜰 때마다 손으로 O 또는 X 표시"></textarea></label>
    </div>
   </div>
   <section id="cardInput" hidden aria-label="카드뉴스 원본">
-   <div class="grid">
-    <label class="upload">카드뉴스 사진 · 최대 20장<input id="cardFiles" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>
-    <label class="upload">캡션 캡처 (선택)<input id="captionFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
-   </div>
-   <p class="muted">JPG · PNG · WebP / 장당 12MB 이내. 사용 권한이 있는 자료만 선택하고 댓글과 개인정보는 가려 주세요.</p>
+    <label class="upload">카드이미지 첨부 · 최대 20장<input id="cardFiles" type="file" multiple accept="image/jpeg,image/png,image/webp"></label>
+   <p class="muted">JPG · PNG · WebP · 장당 12MB 이내</p>
    <div id="cardTools" hidden>
     <div class="split"><strong id="cardCount"></strong><button id="clearCards">사진 비우기</button></div>
     <div id="cardStrip" aria-label="카드 순서"></div>
     <div id="captionProof" hidden><img id="captionPreview" alt="캡션 캡처"><button id="clearCaption">캡션 캡처 빼기</button></div>
     <label class="check"><input type="checkbox" id="cardOK"><span id="cardConsent"></span></label>
-    <button id="extractCards" class="primary">사진 문구·캡션 추출</button>
    </div>
    <p id="cardStatus" role="status"></p>
   </section>
-  <label id="slidesRow" hidden>사진 속 문구<textarea id="slides" rows="7" maxlength="9000" placeholder="첫 장부터 순서대로 입력하세요.&#10;1장 · 표지 문구&#10;2장 · 본문&#10;마지막 장 · 행동문구"></textarea></label>
-  <label id="scenesRow" hidden>사진 설명 (선택)<textarea id="cardScenes" maxlength="3500" rows="3" placeholder="사진에서 보이는 사물과 장면을 장별로 정리하세요."></textarea></label>
-  <button type="button" id="addCaption" aria-controls="captionRow" hidden>캡션 추가</button>
-  <label id="captionRow" hidden><span id="captionLabel">게시물 캡션 (선택)</span><textarea id="refCaption" maxlength="3000" rows="3" placeholder="게시물 아래에 적힌 글을 붙여넣으세요."></textarea></label>
-  <label>참고한 이유<select id="signal"><option>조회수</option><option>댓글</option><option>조회수와 댓글</option><option>기타</option></select></label>
+  <div id="directPlace"></div>
   <p id="sourceNotice" role="alert" class="error"></p>
-  <button class="primary" id="refNext">원문 확인하고 각색하기</button>
+  <button class="primary" id="loadReel">대본 추출하기</button>
+  <button class="primary" id="extractReel" hidden>대본 추출하기</button>
+  <button class="primary" id="extractCards" hidden>대본 추출하기</button>
+  <button id="refNext" hidden>원문 확인하기</button>
+    <button type="button" id="openTopic" hidden>주제로 초안 만들기</button>
  </section>
  <section class="panel" id="adaptPanel" hidden>
-  <div class="split"><h2>새 대본의 방향</h2><button id="editSource">원문 수정</button></div>
-  <p id="refSummary" class="note"></p>
-  <label>새 주제 · 상품 또는 서비스<input id="refTopic" maxlength="240" placeholder="예) 손잡이를 바꿔 쓸 수 있는 출근용 텀블러"></label>
+  <div class="split"><h2>레퍼런스 대본</h2><button id="editSource">자료 변경</button></div>
+  <p id="refSummary" role="status"></p>
+  <div id="originalPlace">
+   <div id="originalCopy">
+    <label id="originalTitleRow">제목<input id="originalTitle" maxlength="200" placeholder="원본에서 확인되지 않음"></label>
+    <label id="publicInfo" hidden><span id="titleLabel">공개 정보</span><textarea id="publicTitle" maxlength="3000" rows="2"></textarea></label>
+   <div id="reelText">
+    <label>본문<textarea id="spoken" maxlength="9000" rows="5" placeholder="확인된 대사가 없습니다. 직접 보완할 수 있습니다."></textarea></label>
+    <button type="button" id="cleanTimes" hidden>대사 시간 표시 정리</button>
+    <button type="button" id="undoText" hidden>대사 되돌리기</button>
+    </div>
+  <label id="slidesRow" hidden>본문<textarea id="slides" rows="7" maxlength="9000" placeholder="첫 장부터 순서대로 입력하세요.&#10;1장 · 표지 문구&#10;2장 · 본문&#10;마지막 장 · 행동문구"></textarea></label>
+    <label id="captionRow">캡션<textarea id="refCaption" maxlength="3000" rows="3" placeholder="게시물 캡션 미확인 · 선택 입력"></textarea></label>
+    <details id="sourceNotes"><summary>화면 자막·장면</summary>
+     <div id="videoNotes">
+    <label>화면 자막<textarea id="subtitle" maxlength="5000" placeholder="첫 화면의 제목과 주요 자막"></textarea></label>
+    <label>동작·장면 전환<textarea id="action" maxlength="3500" placeholder="예) 항목이 뜰 때마다 손으로 O 또는 X 표시"></textarea></label>
+     </div>
+  <label id="scenesRow" hidden>사진 설명 (선택)<textarea id="cardScenes" maxlength="3500" rows="3" placeholder="사진에서 보이는 사물과 장면을 장별로 정리하세요."></textarea></label>
+    </details>
+   </div>
+  </div>
+  <div class="briefDivider"></div>
+  <label>새 주제·상품명<input id="refTopic" maxlength="240" placeholder="비워두면 같은 주제로 만듭니다"></label>
+  <details id="briefSettings"><summary>기획 설정</summary>
   <label>확인된 특징·근거·혜택 (선택)<textarea id="refFacts" maxlength="1600" placeholder="이번 광고에 실제로 쓸 수 있는 정보만 적어 주세요."></textarea></label>
   <div class="grid">
    <label>완성 형식<select id="refFormat"><option value="shortform">숏폼 영상 대본</option><option value="cardnews">카드뉴스 8장</option></select></label>
    <label id="channelRow">게시 플랫폼<select id="refChannel"><option value="">자동</option><option value="instagram">인스타그램 릴스</option><option value="youtube">유튜브 쇼츠</option><option value="tiktok">틱톡</option></select></label>
    <label id="durationRow">영상 길이<select id="refDuration"><option value="30">30초</option><option value="20">20초</option><option value="15">15초</option></select></label>
-   <label>기획 목적<select id="refType"><option>노출형</option><option>매출전환형</option><option>인간미형</option><option>CTA형</option></select></label>
-   <label>행동 목표<select id="refGoal"><option>저장</option><option>댓글</option><option>DM</option><option>팔로우</option><option>구매</option><option>상담</option><option>예약</option></select></label>
+   <label>기획 목적<select id="refType"><option>매출전환형</option><option>노출형</option><option>인간미형</option><option>CTA형</option></select></label>
+   <label>행동 목표<select id="refGoal"><option>구매</option><option>저장</option><option>댓글</option><option>DM</option><option>팔로우</option><option>상담</option><option>예약</option></select></label>
    <label id="refStyleRow">진행 방식<select id="refStyle"><option>자동</option><option>1인 시연형</option><option>2인 대화형</option></select></label>
    <label class="wide">전환 경로 · 제공 내용 (선택)<input id="refRoute" maxlength="400" placeholder="예) ‘식단’ 댓글에 조리법을 DM으로 전달"></label>
   </div>
@@ -210,25 +239,35 @@ main{max-width:890px}
    <button id="refImport">거래처에서 불러오기</button>
    <label>타겟<input maxlength="200" id="refTarget"></label><label>브랜드 말투<input maxlength="200" id="refTone"></label>
   </details>
-  <label id="reviseRow" hidden>수정 요청<textarea maxlength="400" id="refChanges" placeholder="예) 첫 장면은 질문으로, 본문은 더 짧게"></textarea></label>
-  <label class="check"><input type="checkbox" id="adaptOK">원문과 기획 입력을 OpenAI로 보내고 API 비용이 발생하는 데 동의합니다.</label>
-  <button class="primary" id="adaptScript">AI 기획 대본 만들기</button>
+  <label>참고한 이유<select id="signal"><option>기타</option><option>조회수</option><option>댓글</option><option>조회수와 댓글</option></select></label>
+  </details>
+  <label class="check"><input type="checkbox" id="adaptOK">원문과 기획 내용을 OpenAI로 전송하고 생성 비용에 동의합니다.</label>
+  <button class="primary" id="adaptScript">대본 만들기</button>
   <p role="status" id="adaptStatus"></p>
  </section>
  <section class="panel" id="refResult" hidden>
   <div class="split"><h2>기획 대본</h2><button id="copyScript">대본 복사</button></div>
-  <p id="refLabel"></p><div id="refQuality"></div>
-  <label>헤드카피<input id="refHead" maxlength="200"></label>
+  <p id="refLabel"></p>
+  <label>제목<input id="refTitle" maxlength="200"></label>
+  <label>헤더 · 헤드카피<input id="refHead" maxlength="200"></label>
   <details id="alternatives"><summary>헤드카피 3개 비교</summary><div id="choices"></div></details>
-  <label>본문<textarea id="refBody" rows="9" maxlength="5000"></textarea></label>
-  <label>행동문구<textarea id="refCTA" rows="2" maxlength="400"></textarea></label>
+  <h3>본문</h3>
+  <label id="introRow">인트로<textarea id="refIntro" rows="2" maxlength="800"></textarea></label>
+  <label><span id="bodyLabel">문제 해결</span><textarea id="refBody" rows="4" maxlength="800"></textarea></label>
+  <label id="transitionRow">상품 전환<textarea id="refTransition" rows="3" maxlength="800"></textarea></label>
+  <label>CTA · 행동 문구<textarea id="refCTA" rows="2" maxlength="400"></textarea></label>
+  <label>캡션<textarea id="refPost" rows="4" maxlength="2000"></textarea></label>
+  <div id="refQuality"></div>
   <details><summary>레퍼런스 분석 · 촬영과 편집</summary><div id="observations"></div></details>
-  <details><summary>게시 캡션 · 저장 제목</summary>
-    <label>게시 캡션<textarea id="refPost" maxlength="2000"></textarea></label>
-    <label>저장 제목<input id="refTitle" maxlength="200"></label>
-  </details>
   <p id="refReview"></p>
-  <div class="row"><button class="primary" id="refSave">내부 초안 저장</button><button id="refRevise">수정 요청</button><button id="backToBrief">설정 변경</button><button id="refRestore" hidden>이전 초안 복원</button></div>
+  <div class="row"><button class="primary" id="refSave">내부 초안 저장</button><button id="refRevise" aria-controls="reviseRow" aria-expanded="false">다시 만들기</button></div>
+  <div id="reviseRow" hidden>
+   <label>수정 요청 (선택)<textarea maxlength="400" id="refChanges" placeholder="예) 첫 장면은 질문으로, 본문은 더 짧게"></textarea></label>
+   <label class="check"><input type="checkbox" id="reviseOK">원문과 수정한 초안을 OpenAI로 전송하고 생성 비용에 동의합니다.</label>
+   <button class="primary" id="runRevision">새 대본 만들기</button>
+   <p id="revisionStatus" role="status"></p>
+  </div>
+  <div class="row"><button id="backToBrief">원문·설정 보기</button><button id="refRestore" hidden>이전 초안 복원</button></div>
   <p id="refSaved" role="status"></p>
  </section>
 </section>
