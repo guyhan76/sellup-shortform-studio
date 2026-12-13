@@ -713,6 +713,14 @@ try{
   ok(await el('speechSite').isHidden()&&await fits(ref),width+' px pasted original hides extra help');
   await ref.route('**/api/reference/connections',r=>r.fulfill({json:{supadata:true}}));
   const connectedFixture=async()=>{await lookupFixture();await el('speechHint').waitFor()};
+  await connectedFixture();await signInFixture();
+  await ref.route('**/api/reference/speech',route=>route.fulfill({json:{provider:'supadata',kind:'transcript',spoken:'얼굴 시술 전에 발자국 주름 비용을 상담해요.'}}),{times:1});
+  await el('loadReel').click();await el('spoken').waitFor();
+  ok((await el('spoken').inputValue()).includes('팔자주름')&&await el('refGoal').inputValue()==='상담'&&await el('speechCompare').isVisible(),width+' px automatic speech correction and consultation goal');
+  await ref.locator('#speechCompare summary').click();
+  ok((await el('rawSpeech').innerText()).includes('발자국 주름')&&await fits(ref),width+' px compare with unmodified transcription');
+  await el('restoreSpeech').click();
+  ok((await el('spoken').inputValue()).includes('발자국 주름')&&await el('speechCompare').isHidden(),width+' px reversible correction');
   await connectedFixture();await signInFixture();await el('loadReel').click();await el('spoken').waitFor();
   ok(speechCalls===1&&await el('spoken').inputValue()==='가상 음성 문구'&&await el('refSummary').innerText().then(s=>s.includes('짧은 대사'))&&
    !await el('voice').isChecked()&&!await el('adaptOK').isChecked()&&await fits(ref),width+' px short public speech is flagged and duplicate voice charges disabled');
@@ -740,6 +748,16 @@ try{
   ok(speechCalls===4&&await el('preview').isVisible()&&!await el('voice').isChecked()&&
    await el('refCaption').inputValue()==='영상에 딸린 공개 캡션'&&!await el('extractOK').isChecked()&&reads===1,
    width+' px video still available for optional frame analysis, no paid extraction');
+  const postURL=reel.replace('/reel/','/p/');
+  await connectedFixture();await el('reelUrl').fill(postURL);await signInFixture();
+  await el('loadReel').click();await el('reelGuide').waitFor();
+  ok(speechCalls===4&&await el('speechSite').isHidden()&&await el('switchCards').isVisible()&&await fits(ref),
+   width+' px restricted or unknown post does not send an album to a speech provider');
+  await ref.route('**/api/reference/link',r=>r.fulfill({contentType:response.headers.get('content-type'),body:bundledBody}),{times:1});
+  await el('loadReel').click();await el('spoken').waitFor({timeout:16000});
+  ok(speechCalls===5&&await el('reelUrl').inputValue()===postURL&&await el('spoken').inputValue()==='가상 음성 문구'&&
+   await el('refCaption').inputValue()==='영상에 딸린 공개 캡션'&&!await el('extractOK').isChecked(),
+   width+' px playable public post uses its Reel ID for speech and preserves the original post URL');
   await ref.close();
 
   await back();

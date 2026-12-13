@@ -345,6 +345,8 @@ const noisy={kind:'reel',signal:'기타',spoken:'얼굴 시술 전 발자국 주
 const skin=speechContext(noisy);
 ok(skin.focus==='팔자주름'&&skin.consult&&skin.corrected.includes('팔자주름')&&noisy.spoken.includes('발자국'),'Context corrects speech while preserving the original');
 ok(!speechContext({spoken:'발바닥에 남은 발자국 주름'}).focus&&!speechContext({spoken:'가방을 고르는 법',caption:'댓글에 팔자주름을 입력해요'}).focus,'No replacement for unrelated speech or a comment password');
+const commonError=speechContext({spoken:'쌩얼에 인디언벤드와 처진 발자주름이 고민이에요.'});
+ok(commonError.consult&&commonError.focus==='팔자주름'&&commonError.corrected.includes('처진 팔자주름'),'Spoken near-homophones are recognized with corroborating facial context');
 const consult={...input,reference:noisy,topic:sameSubject,goal:'상담',facts:'',type:'매출전환형'};
 const bad={...result,subject:'비율',title:'비율 확인',body:{intro:'어떻게 할까요?',solution:['발자국 주름처럼 보세요.'],transition:'상품을 선택해요.'},cta:'지금 구매하세요.'};
 let attempts=0;

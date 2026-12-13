@@ -322,15 +322,16 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
   const reel=ig&&p.url.includes('/reel/');
   toggle('fileRow',src!=='cards'&&!media);
   toggle('switchCards',ig&&!reel);
-  recovery(reel&&!media);
+  recovery(ig&&!media);
 
  }
  function currentReel(){
   const p=src==='link'&&parseReferenceLink(val('reelUrl'));
-  return p?.platform==='instagram'&&p.url.includes('/reel/')?p.url:'';
+  return p?.platform==='instagram'?p.url:'';
  }
  function speechOptions(){
   const url=currentReel();
+  say('speechHint',url.includes('/p/')?'공개 영상이 확인되고 자막이 없으면 릴스 주소만 Supadata에 보내 무료 한도에서 음성을 추출합니다.':'공개 자막이 없으면 릴스 주소만 Supadata에 보내 무료 한도에서 음성을 추출합니다.');
   toggle('speechHint',!!url&&connections.supadata===true&&!media&&!hasTranscript()&&!stale);
   const help=$('speechHelp');
   const anchor=step===2?$('refSummary'):$('mediaStatus');
@@ -351,13 +352,15 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
  };
  // Called only by the link button after the public lookup. Keep the original
  // caption and video available even if the optional provider is unavailable.
- async function addSpeech(url,enabled){
-  if(url!==currentReel()||val('spoken'))return '';
+ async function addSpeech(url,enabled,videoVerified=false){
+  if(url!==currentReel()||val('spoken')||url.includes('/p/')&&!videoVerified)return '';
+  // A post URL can identify an album. Only use the Reel form after a playable video was received.
+  const reelURL=url.replace('/p/','/reel/');
   webReel=url;
   if(!enabled||stale||hasTranscript())return '';
   say('mediaStatus','릴스 음성을 추출하고 있습니다…');
   let data;
-  try{data=await api('reference/speech',{url,consent:true})}
+  try{data=await api('reference/speech',{url:reelURL,consent:true})}
   catch(e){return e instanceof TypeError?'연결이 끊겼습니다. 자동 재시도하지 않았습니다.':e.message}
   if(data?.provider!=='supadata'||data.kind!=='transcript'||typeof data.spoken!=='string'||!data.spoken.trim()||data.spoken.length>9000)
    return '음성 대사를 확인하지 못했습니다.';
@@ -535,6 +538,7 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
    recovery(false);
    if(src==='link')toggle('fileRow',false);
    if(!keep){
+    clearCorrection();
     $('originalTitle').value='';
     resetTextStatus();
     for(const id of ['spoken','subtitle','action'])$(id).value='';
@@ -630,6 +634,8 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
      if(note===null)return;
      if(note)reason(note);
     }
+    if(res.status===422&&requested.platform==='instagram'&&requested.url.includes('/p/')&&failure?.speechFallback===true)
+     reason('인스타그램에서 로그인을 요청했습니다. 사용 권한이 있는 영상이나 녹화본을 첨부해 주세요.');
     reason(failure?.error||'원본을 가져오지 못했습니다. 잠시 후 다시 시도하세요.');
    }
    if(res.headers.get('content-type')?.includes('application/json')){
@@ -664,7 +670,7 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
       return say('mediaStatus','기존 원문을 유지했습니다.');
      loadedUrl=requested.url;stale=false;
      fillCaption(data.caption);
-     replaceText(data.spoken);
+     replaceText(data.spoken);correctSpeech();
      $('voice').checked=false;cost();
      toggle('fileRow',true);toggle('switchCards',false);recovery(false);
      if(data.hasVideo)say('loadReel','영상도 불러오기');
@@ -710,7 +716,7 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
    if(await preview(blob)){
     loadedUrl=requested.url;
     fillCaption(parts?.get('caption'));say('loadReel','대본 추출하기');
-    const note=await addSpeech(requested.url,automatic);
+    const note=await addSpeech(requested.url,automatic,true);
     if(note===null)return;
     if(note||available)say('mediaStatus',note||'영상 확인 완료 · 추출 비용을 확인해 주세요.');
    }
@@ -950,7 +956,7 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
     refTransition:cards?'':plan.body[2],refCTA:plan.cta,refPost:plan.caption};
    prior=current?{...current,values:read()}:null;
    current={id:crypto.randomUUID(),plan,brief,values,client:{id:client.id,name:client.name},type:b.type,
-    link:rewrite?current.link:parseReferenceLink(val('reelUrl'))?.url||'',
+    link:rewrite?current.link:(src==='link'||src==='cards')&&loadedUrl?parseReferenceLink(loadedUrl)?.url||'':'',
     infoOnly:['metadata','caption'].includes(b.reference.kind),channel:b.channel,format:b.format,seconds:b.duration,saved:false};
    render();
   });

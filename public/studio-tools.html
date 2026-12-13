@@ -265,10 +265,10 @@ main{max-width:890px}
     <label id="publicInfo" hidden><span id="titleLabel">공개 정보</span><textarea id="publicTitle" maxlength="3000" rows="2"></textarea></label>
    <div id="reelText">
     <label>본문<textarea id="spoken" maxlength="9000" rows="5" placeholder="확인된 대사가 없습니다. 직접 보완할 수 있습니다."></textarea></label>
-    <details id="speechCompare" hidden><summary>표기 보정 전 음성 인식문</summary><pre id="rawSpeech"></pre><button id="restoreSpeech">원문으로 되돌리기</button></details>
     <button type="button" id="cleanTimes" hidden>대사 시간 표시 정리</button>
     <button type="button" id="undoText" hidden>대사 되돌리기</button>
     </div>
+    <details id="speechCompare" hidden><summary>표기 보정 전 음성 인식문</summary><pre id="rawSpeech"></pre><button id="restoreSpeech">원문으로 되돌리기</button></details>
   <label id="slidesRow" hidden>본문<textarea id="slides" rows="7" maxlength="9000" placeholder="첫 장부터 순서대로 입력하세요.&#10;1장 · 표지 문구&#10;2장 · 본문&#10;마지막 장 · 행동문구"></textarea></label>
     <label id="captionRow">캡션<textarea id="refCaption" maxlength="3000" rows="3" placeholder="게시물 캡션 미확인 · 선택 입력"></textarea></label>
     <details id="sourceNotes"><summary>화면 자막·장면</summary>
