@@ -67,7 +67,7 @@ $('planClient').addEventListener('change',()=>{
  draft=previous=null;references?.reset();
  for(const key of draftFields)$(key).value='';
  $('result').hidden=true;$('planOutput').replaceChildren();$('planFeedback').textContent='';
- updateBrandGuide();updateMode();
+ closeArchive();updateBrandGuide();updateMode();
 });
 function formatPlan(p){
  const scene=s=>[
@@ -169,18 +169,82 @@ $('savePlan').addEventListener('click',async()=>{
  const v=values();lock(true);
  try{
   await api('contents',{id:draft.id,clientId:draft.clientId,title:v.draftTitle,type:draft.type,stage:'기획',shared:false,hook:v.draftHook,script:v.draftScript,caption:v.draftCaption});
-  draft.saved=true;$('saveFeedback').textContent='내부 기획으로 저장했습니다. 관리센터에서 확인하세요.';
+  draft.saved=true;refreshArchive();$('saveFeedback').textContent='내부 기획으로 저장했습니다. 관리센터에서 확인하세요.';
  }catch(e){$('saveFeedback').textContent=e.message}
  finally{lock(false)}
 });
 
+let generation=0,archiveItems=[],filter='all',viewing=null;
+const archiveDate=t=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(t);
+const originalText=r=>[['제목',r.title],['게시 문구',r.publicTitle],['본문',r.spoken||r.slides],['화면 자막',r.subtitle],['동작·장면',r.action],['사진 설명',r.scenes],['캡션',r.caption]].filter(([,v])=>v).map(([k,v])=>'【'+k+'】\n'+v).join('\n\n');
+function clearView(){
+ viewing=null;$('archiveView').hidden=true;$('archiveText').textContent=$('archiveTitle').textContent=$('archiveCopyState').textContent='';
+ $('archiveLink').removeAttribute('href');
+}
+function closeArchive(){
+ generation++;archiveItems=[];filter='all';$('archiveQuery').value='';$('archiveList').replaceChildren();clearView();
+ $('archive').hidden=true;$('archiveToggle').setAttribute('aria-expanded','false');
+}
+function showArchived(original){
+ const item=viewing;if(!item)return;
+ original=!!original&&!!item.original;
+ $('viewOriginal').hidden=!item.original;
+ $('viewOriginal').setAttribute('aria-pressed',String(original));$('viewFinal').setAttribute('aria-pressed',String(!original));
+ $('archiveCopyState').textContent='';
+ $('archiveLink').hidden=!original||!item.link;
+ if(original&&item.link)$('archiveLink').href=item.link;else $('archiveLink').removeAttribute('href');
+ $('archiveText').textContent=original?originalText(item.original):[item.planned.title,item.planned.script||item.planned.hook,item.planned.caption&&'【캡션】\n'+item.planned.caption].filter(Boolean).join('\n\n');
+}
+function renderArchive(){
+ clearView();
+ const key=$('archiveQuery').value.trim().toLowerCase();
+ for(const b of $('archiveFilters').children)b.setAttribute('aria-pressed',String(b.dataset.filter===filter));
+ const matches=archiveItems.filter(row=>(filter==='all'||(filter==='pair')===!!row.original)&&
+  [row.link,archiveDate(row.confirmedAt||row.created),...Object.values(row.planned),...Object.values(row.original||{})].join(' ').toLowerCase().includes(key));
+ $('archiveCount').textContent=matches.length?'대본 '+matches.length+'건':'일치하는 대본이 없습니다.';
+ $('archiveList').replaceChildren(...matches.map(item=>{
+  const button=node('button',item.planned.title);
+  button.append(node('small',archiveDate(item.confirmedAt||item.created)+' · '+(item.original?'확정본 · '+item.goal:'저장 대본 · 원문 없음')));
+  button.setAttribute('aria-pressed','false');
+  button.onclick=()=>{
+   for(const b of $('archiveList').children)b.setAttribute('aria-pressed',String(b===button));
+   viewing=item;$('archiveTitle').textContent=item.planned.title;$('archiveView').hidden=false;
+   showArchived(false);$('archiveView').scrollIntoView({block:'nearest'});
+  };
+  return button;
+ }));
+}
+async function openArchive(){
+ closeArchive();
+ const id=activeClient,version=generation;
+ $('archiveToggle').setAttribute('aria-expanded','true');$('archive').hidden=false;
+ $('archiveClient').textContent=($('planClient').selectedOptions[0]?.textContent||'거래처')+' · 대본 보관함';
+ $('archiveCount').textContent='불러오는 중…';
+ try{
+  const data=await api('script-archive',{clientId:id});
+  if(version!==generation||activeClient!==id||data.clientId!==id)return;
+  archiveItems=data.items;renderArchive();
+ }catch(e){if(version===generation)$('archiveCount').textContent=e.message}
+}
+$('archiveToggle').onclick=()=>$('archive').hidden?openArchive():closeArchive();
+$('archiveClose').onclick=closeArchive;
+$('archiveQuery').oninput=renderArchive;
+for(const b of $('archiveFilters').children)b.onclick=()=>{filter=b.dataset.filter;renderArchive()};
+$('viewOriginal').onclick=()=>showArchived(true);
+$('viewFinal').onclick=()=>showArchived(false);
+$('archiveCopy').onclick=async()=>{
+ const content=$('archiveText').textContent;
+ try{await navigator.clipboard.writeText(content);if(content===$('archiveText').textContent)$('archiveCopyState').textContent=' 복사했습니다.'}
+ catch{$('archiveCopyState').textContent=' 본문을 선택해 복사하세요.'}
+};
+function refreshArchive(){if(!$('archive').hidden)openArchive()}
 async function init(){
  state=await api('state');
  if(state.user.role!=='admin'){location.replace('/reports');return}
  options($('planClient'),state.clients.map(c=>[c.id,c.name]));
  activeClient=$('planClient').value;
  updateBrandGuide();
- references=setupReferences({api,showQuality,getClient:()=>state.clients.find(c=>c.id===activeClient),legacyBusy:()=>working});
+ references=setupReferences({api,refreshArchive,getClient:()=>state.clients.find(c=>c.id===activeClient),legacyBusy:()=>working});
  $('planner').hidden=false;
  try{
   aiReady=(await api('planning-config')).ai;

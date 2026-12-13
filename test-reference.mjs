@@ -1,7 +1,7 @@
-import {parseReferenceLink,transcriptText,stripTimestamps,pastedTranscript} from './public/link-tools.mjs';
+import {speechContext,sameSubject,parseReferenceLink,transcriptText,stripTimestamps,pastedTranscript} from './public/link-tools.mjs';
 import assert from 'node:assert/strict';
 import {fetchReel,permalink,writeVideoWithCaption} from './reel-source.mjs';
-import {adapt,extract,extractCards,referenceBrief} from './reference.mjs';
+import {adapt,extract,extractCards,referenceBrief,inspectResult} from './reference.mjs';
 let n=0;
 const ok=(value,msg)=>{assert.ok(value,msg);console.log('PASS reference',++n,msg)};
 const env={STUDIO_AI_API_KEY:'fixture',STUDIO_AI_ENABLED:'1',STUDIO_AI_MODEL:'fixture',STUDIO_AI_ORGANIZATION_ID:'org-test',STUDIO_AI_PROJECT_ID:'proj_test'};
@@ -208,12 +208,15 @@ assert.throws(()=>referenceBrief({...input,reference:{...cap,caption:''}}));
 ok(capBrief.reference.kind==='caption'&&!capBrief.reference.spoken&&capBrief.reference.caption===cap.caption,'Caption-only source has no spoken audio or invented video');
 const design={points:['납작하게 접기','작은 가방에 보관'],selection:'가방 안에 넣기',proof:['손잡이를 접어'],path:'',item:'',reward:''};
 const result={title:'가방에 쏙 들어가는 컵',design,analysis:{hook:'질문',need:'공간',transition:'비교 후',rhythm:'문답'},target:'캠핑 초보',headlines:['뭘 챙기세요?','가방이 꽉 찼나요?','손잡이 접어 봤어요?'].map(text=>({text,parts:{audience:"",number:"",gain:"",verb:""},empathy:4,benefit:4,curiosity:4,reason:'공감'})),recommended:1,body:{intro:'짐이 많아요.',solution:'손잡이를 접어 보세요.',transition:'이 컵도 옆에 들어가요.'},cta:'저장해 주세요.',caption:'다음 캠핑 전 저장해요.',directions:'손을 크게 담는다.',review:'동작 확인'};
+function composeExample(raw){
+ return {...raw,subject:'컵',body:Array.isArray(raw.body)?raw.body:{...raw.body,solution:[raw.body.solution]}};
+}
 let charged=0;
 const out=await adapt(input,env,async(url,opts)=>{
  charged++;const j=JSON.parse(opts.body);
  ok(!opts.body.includes('private')&&j.input.includes('캡션 별도')&&j.input.includes('첫 장은 질문'),'Explicit card copy and caption only');
  ok(['이문공호','전환','원본','단일 CTA','A형','OX','숙제 1','숙제 2','design.proof'].every(t=>j.instructions.includes(t)),'Lecture and format guidance');
- return complete(result);
+ return complete(composeExample(result));
 });
 ok(charged===1&&out.cta===result.cta&&out.title===result.title&&out.body.join('|')===Object.values(result.body).join('|'),'One call returns title, three ordered sections, CTA and caption');
 const rewritten=await adapt({...input,revision:{title:'수정한 제목',caption:'수정한 캡션',head:'헤더',body:'직접 적은 본문',cta:'저장하세요',request:'다른 장면'}},env,async(url,opts)=>{
@@ -222,7 +225,7 @@ const rewritten=await adapt({...input,revision:{title:'수정한 제목',caption
  assert.ok(schema.required.includes('title')&&j.instructions.includes('body.transition'));
  const revision=JSON.parse(j.input).revision;
  assert.equal(revision.title,'수정한 제목');assert.equal(revision.caption,'수정한 캡션');
- return complete(result);
+ return complete(composeExample(result));
 });
 ok(rewritten.body[2]===result.body.transition,'Revisions include edited title and caption with the structured body');
 const reel={kind:'reel',action:'손을 든다',signal:'조회수'};
@@ -231,15 +234,15 @@ for(const patch of [{consent:false},{reference:{...reel,action:''}},{reference:{
  await assert.rejects(adapt({...input,...patch},env,async()=>{charged++}));
 }
 ok(charged===1,'Incomplete source never sent');
-for(const patch of [{title:''},{title:'9000원'},{body:{...result.body,transition:''}},{recommended:4},{body:[]},{caption:'가격 9000원'},{cta:'무조건 성공'}])await assert.rejects(adapt(input,env,async()=>complete({...result,...patch})));
+for(const patch of [{title:''},{title:'9000원'},{body:{...result.body,transition:''}},{recommended:4},{body:[]},{caption:'가격 9000원'},{cta:'무조건 성공'}])await assert.rejects(adapt(input,env,async()=>complete(composeExample({...result,...patch}))));
 ok(true,'Invalid composition and unsupported claims blocked');
 const same='오늘은 매일 출근할 때 가방에 챙길 물건을 하나씩 자세히 살펴봐요.';
-await assert.rejects(adapt({...input,reference:{...reel,spoken:same}},env,async()=>complete({...result,body:{...result.body,solution:same}})));
+await assert.rejects(adapt({...input,reference:{...reel,spoken:same}},env,async()=>complete(composeExample({...result,body:{...result.body,solution:same}}))));
 ok(true,'Reject long copied reference lines');
 await assert.rejects(adapt({...input,format:'cardnews'},env,async()=>complete(result)));
-const cards=await adapt({...input,format:'cardnews'},env,async()=>complete({...result,body:Array.from({length:6},(_,i)=>'카드 '+i)}));
+const cards=await adapt({...input,format:'cardnews'},env,async()=>complete({...result,subject:'컵',body:Array.from({length:6},(_,i)=>'카드 '+i)}));
 ok(cards.body.length===6,'Cover plus six body slides plus CTA');
-ok(out.quality.issues.some(s=>s.includes('수치')&&s.includes('이익')),'Missing four-part head visibly flagged');
+ok(inspectResult(result,referenceBrief(input)).quality.issues.some(s=>s.includes('수치')&&s.includes('이익')),'Incomplete heads are flagged during internal review only');
 const ref={...input,presentation:'2인 대화형',goal:'댓글',route:'댓글 키워드 소풍, 접는 법을 DM으로 전달'};
 const dialogue={...result,body:['[친구] 컵이 또 걸려?','[진행자] 손잡이가 튀어나와서 가방 지퍼가 안 닫히잖아.','[진행자] 손잡이를 접어 봐. 아까 튀어나오던 부분이 컵 옆에 딱 붙었지? 가방 옆 칸에 쏙 들어가고 지퍼가 끝까지 닫혀.','[친구] 그럼 내 컵도 옆에 넣을래.'],
  headlines:['캠핑족, 짐 줄이는 1가지 따라 해요','캠핑족, 짐 줄이는 1가지 볼까요?','캠핑족, 짐 줄이는 1가지 확인해요'].map((text,i)=>({...result.headlines[i],text,parts:{audience:'캠핑족',number:'1가지',gain:'짐 줄이는',verb:['따라 해요','볼까요?','확인해요'][i]}})),
@@ -248,7 +251,7 @@ function structuredDialogue(patch){
  const draft={...dialogue,...patch},lines=draft.body;
  return {...draft,body:{intro:lines[0],solution:lines.slice(1,-1).join('\n'),transition:lines.at(-1)}};
 }
-const review=async(patch={},settings={})=>(await adapt({...ref,...settings},env,async()=>complete(structuredDialogue(patch)))).quality.issues;
+const review=async(patch={},settings={})=>inspectResult(structuredDialogue(patch),referenceBrief({...ref,...settings})).quality.issues;
 assert.deepEqual(await review(),[]);
 ok(true,'Two speakers, one comment keyword and confirmed DM reward');
 ok((await review({body:dialogue.body.slice(0,-1)})).some(x=>x.includes('친구')),'Missing friend reaction');
@@ -267,9 +270,9 @@ const fromParts=await adapt(ref,env,async(url,opts)=>{
  const schema=JSON.parse(opts.body).text.format.schema;
  assert.equal(Object.keys(schema.properties).at(-1),'design');
  assert.equal('text' in schema.properties.headlines.items.properties,false);
- return complete(structuredDialogue({headlines:fragmentHead}));
+ return complete(composeExample(structuredDialogue({headlines:fragmentHead})));
 });
-ok(fromParts.headlines[1].text==='캠핑족, 짐 줄이는 1가지 볼까요?'&&!fromParts.quality.issues.length,'Reference uses the same four fragments as the direct editor');
+ok(fromParts.headlines[1].text==='캠핑족, 짐 줄이는 1가지 볼까요?'&&!('quality' in fromParts),'Reference uses the same four fragments as the direct editor');
 const early=await review({headlines:dialogue.headlines.map(h=>({...h,text:h.text+' 더 알고 싶으면 댓글을 남겨요'})),body:['[자막] 어떤 컵이 편할까요?',...dialogue.body.slice(0,-1),'[친구] 다른 건요?','[진행자] 댓글 남겨 주세요.']});
 ok(['22자','마지막 친구','본문의 전환 요청'].every(word=>early.some(s=>s.includes(word))),'Long title, repeated call and question without reaction all flagged');
 const onlySubtitle=await review({body:['[자막] 신청하면 맞는 컵을 안내합니다.','[친구] 왜요?','[진행자] 손잡이를 접어 봐.','[친구] 이걸 쓸래.'],cta:'상담 신청란에 가방 폭을 남겨주세요.',caption:'상담 신청란에 가방 폭을 남겨주세요.',design:{...design,path:'상담 신청란',item:'가방 폭',reward:'맞는 컵'}},consultation);
@@ -319,7 +322,7 @@ ok(!titleBrief.reference.spoken&&!titleBrief.reference.url&&titleBrief.channel==
 const titleDraft=await adapt({...input,reference:titleRef,channel:'youtube'},env,async(url,opts)=>{
  const j=JSON.parse(opts.body);
  assert.ok(j.instructions.includes('유튜브 쇼츠')&&j.instructions.includes('영상은 미확인')&&!j.input.includes(videoId)&&!j.input.includes('not transcribed'));
- return complete(result);
+ return complete(composeExample(result));
 });
 ok(titleDraft.analysis.rhythm==='원본 영상 미확인'&&titleDraft.analysis.transition==='원본 영상 미확인','A title never implies verified footage or pacing');
 for(const patch of [{reference:{...titleRef,platform:'unknown'}},{reference:{...titleRef,publicTitle:''}},{channel:'unknown'}])assert.throws(()=>referenceBrief({...input,...patch}));
@@ -338,4 +341,36 @@ ok(pastedTranscript('1\n00:00:00,000 --> 00:00:03,000\n이건 어때요?')==='�
 ok(!pastedTranscript('09:30 미팅\n10:00 종료')&&!pastedTranscript('0:00 시작')&&!pastedTranscript('요금 10:00'),'Ordinary notes remain untouched');
 assert.throws(()=>pastedTranscript('0:00 첫 줄\n0:03 '+'나'.repeat(9001)));
 ok(true,'No silent transcript truncation');
+const noisy={kind:'reel',signal:'기타',spoken:'얼굴 시술 전 발자국 주름 관리 비용을 물어봤어요.',caption:'정보는 댓글로 [별명]을 남겨주세요.'};
+const skin=speechContext(noisy);
+ok(skin.focus==='팔자주름'&&skin.consult&&skin.corrected.includes('팔자주름')&&noisy.spoken.includes('발자국'),'Context corrects speech while preserving the original');
+ok(!speechContext({spoken:'발바닥에 남은 발자국 주름'}).focus&&!speechContext({spoken:'가방을 고르는 법',caption:'댓글에 팔자주름을 입력해요'}).focus,'No replacement for unrelated speech or a comment password');
+const consult={...input,reference:noisy,topic:sameSubject,goal:'상담',facts:'',type:'매출전환형'};
+const bad={...result,subject:'비율',title:'비율 확인',body:{intro:'어떻게 할까요?',solution:['발자국 주름처럼 보세요.'],transition:'상품을 선택해요.'},cta:'지금 구매하세요.'};
+let attempts=0;
+const fixed=await adapt(consult,env,async(_,opts)=>{
+ attempts++;
+ const request=JSON.parse(opts.body);
+ const schema=request.text.format.schema.properties;
+ assert.equal(JSON.parse(request.input).focus,'팔자주름');
+ assert.equal(schema.body.properties.solution.type,'array');
+ assert.equal(schema.headlines.items.properties.copy.type,'string');
+ assert.ok(request.instructions.includes('댓글 암호'));
+ return complete(bad);
+});
+ok(attempts===1&&fixed.editorial&&fixed.title.includes('팔자주름')&&fixed.headlines.length===3&&fixed.body[1].includes('첫째')&&fixed.body[1].includes('둘째')&&fixed.body[1].includes('금액')&&fixed.body[1].includes('총 얼마')&&fixed.cta.includes('상담')&&!/발자국|비율|구매|issues|review/.test(JSON.stringify(fixed)),'A drifted consultation becomes an actionable two-answer script without a diagnostic list or paid retry');
+const completeScript={...result,subject:'팔자주름',title:'팔자주름 상담 전에 비용 비교하는 법',
+ headlines:['팔자주름 상담, 총비용을 묻는 질문 2개','팔자주름 비용이 궁금하면 2가지를 물어보세요','팔자주름 상담에서 견적을 비교할 2가지'].map((copy,i)=>({...result.headlines[i],text:undefined,copy})),
+ body:{intro:'견적이 왜 다르죠?',solution:['첫째, 기본 관리에는 무엇이 들어가나요?','둘째, 추가 항목을 합치면 얼마인가요?'],transition:'팔자주름 관리 비용을 같은 조건에서 비교할 수 있어요.'},
+ cta:'팔자주름 총비용이 궁금하다고 상담을 신청해 보세요.',caption:'팔자주름 비용을 상담해 보세요.'};
+const passed=await adapt(consult,env,async()=>complete(completeScript));
+ok(!passed.editorial&&passed.headlines[1].text===completeScript.headlines[1].copy&&!passed.quality&&!passed.review&&passed.body[1]===completeScript.body.solution.join('\n'),'A complete answer keeps natural Korean and exact individual solutions');
+for(const solution of [['첫째, 포함 항목을 비교하세요.'],['기본 비용을 적어요.','기본 비용을 적어요.'],['확인해요.','살펴봐요.']]){
+ const output=await adapt(consult,env,async()=>complete({...completeScript,body:{...completeScript.body,solution}}));
+ assert.ok(output.editorial&&output.body[1].includes('둘째'));
+}
+ok(true,'One, duplicate or generic answers cannot support two promised points');
+await assert.rejects(adapt({...consult,topic:'캠핑용 컵'},env,async()=>complete(completeScript)));
+await assert.rejects(adapt({...consult,revision:{...completeScript,head:'수정',body:'유지',request:'질문부터'}},env,async()=>complete(bad)));
+ok(true,'Explicit topic overrides source and failed revisions cannot replace prior edits');
 console.log(n+' reference checks passed.');

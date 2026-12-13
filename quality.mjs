@@ -39,8 +39,11 @@ export function workshop(b){
  }[b.goal];
  return [
   '숙제 1 · 이문공호. 내가 겪는 일 → 얻는 이익 → 어떻게? design.points는 같은 고민을 해결하는 서로 다른 판매 포인트 2개(기능 → 줄어드는 불편). selection에 이번에 보여 줄 이익 하나와 선택 근거를 한 문장으로 쓴다. 없는 사양은 만들지 말고 시연 구도로 제안한다.',
+  b.reference?'헤드 copy는 자연스러운 완성 문장으로 먼저 쓴다. 조각을 억지로 붙이지 않는다. 같은 약속을 짧고 서로 다른 각도로 표현한다. parts는 그 문장에서 타겟과 이익, 숫자, 행동을 나타낸 표현을 그대로 따온다.':
   '헤드 3개는 같은 이익과 같은 항목 수를 서로 다른 각도로 표현한다. 프로그램이 parts를 “audience, gain number verb” 순으로 붙인다. 이 순서로 읽을 때 자연스럽게 한 문장, 공백 제외 20자 안팎, 최대 22자. 각 필드는 짧은 어절로만 쓴다. 예: “첫차족, 유지비 줄일 2가지 비교해요”. 타겟은 짧은 호칭, 이익은 명사나 관형절, 수치는 본문의 실제 항목 수, 행동은 그 자리에서 해 볼 동작이다.',
+  b.reference?'숫자는 해결 부분의 서로 다른 답 개수로 정한다. 무엇을 확인하면 어떤 이익이 있는지 제목과 헤드에 명시한다. CTA를 헤드에 넣지 않는다.':
   '예시 조각은 audience=자취생 / gain=설거지 줄일 / number=2가지 / verb=따라 해요. 나이·가격·길이는 항목 수가 아니다. 헤드에 상품명, 링크, 댓글, 상담 신청, 구매 요청을 넣지 않는다. 세 후보의 타겟·수치·이익·행동을 읽고 길거나 중복된 말은 줄인다.',
+  b.reference&&!card?'body.solution의 각 원소는 새로운 해법이나 확인할 사항 한 가지와 그 이유를 담은 완성된 대사다. 한 답을 둘로 나누거나 대화 화자 수를 세지 않는다. design.proof에는 순서대로 각 답을 증명하는 본문의 구절을 하나씩 넣는다. 무성 OX는 한 항목과 판정 동작이 한 원소다.':
   '실적 근거가 없으면 본문에서 실제로 보여 줄 항목 수(예: 2가지, 2단계)를 아라비아 숫자로 약속한다. 한 가지 이익을 증명하는 서로 다른 동작을 말로 보여 준다. design.proof에는 그 수만큼 각각 본문에서 그대로 발췌한 구절을 순서대로 넣는다. 헤드·인트로·CTA·촬영 지시를 증거로 쓰지 않는다. 약속이 2가지면 본문에서 두 답을 모두 말한다.',
   card?'카드 본문에 문제 상황과 단계별 답을 분리한다. 화자 표시는 생략한다.':
    '숙제 2 · '+b.presentation+'. 0~3초 첫 화면 자막은 추천 헤드, 첫 대사는 그대로 읽지 말고 같은 고민이 터지는 순간의 짧은 질문이나 반응. 인트로는 그 손해가 일어나는 상황을 짚는다. 이어 해결에 꼭 필요한 순간 제품을 꺼내 손동작과 차이를 보여 주고 일상으로 연결한다. 자막·촬영 지시와 대사를 구분한다. 실제 후기가 없으면 연기가 가능한 시연으로 쓴다.',
@@ -67,11 +70,12 @@ const actions={
  저장:/저장|북마크/,
  팔로우:/팔로[우잉]?/
 };
-function actionIssues(line,goal){
+export function actionIssues(line,goal){
  // Delivering a reply by DM is different from asking for an additional message.
  const compact=norm(line);
  const other=Object.keys(actions).filter(key=>key!==goal&&actions[key].test(compact)&&
-  (key!=='DM'||/(?:dm|디엠|메시지|쪽지)(?:으로|로|을|를)?(?:보내(?:주|세|고|봐)|남|하|신청|문의)/.test(compact))&&
+  !(goal==='상담'&&key==='DM'&&/상담|문의/.test(compact))&&
+   (key!=='DM'||/(?:dm|디엠|메시지|쪽지)(?:으로|로|을|를)?(?:보내(?:주|세|고|봐)|남|하|신청|문의)/.test(compact))&&
   !(key==='예약'&&goal==='상담'&&compact.includes('상담예약'))&&
   !(key==='상담'&&goal==='예약'&&compact.includes('상담예약')));
  return !actions[goal].test(compact)||other.length>0;
