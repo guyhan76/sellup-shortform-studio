@@ -4,7 +4,7 @@ import {kinds,fileInfo} from './public/client-file-formats.mjs';
 const driveId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,200}$/.test(id);
 const conflict=message=>{throw Object.assign(Error(message),{status:409})};
 export function fileCounts(client){
- const counts={business:0,proposal:0,contract:0};
+ const counts={business:0,proposal:0,quote:0,contract:0};
  for(const row of client.privateFiles?.items||[])if(row.saved&&Object.hasOwn(counts,row.kind))counts[row.kind]++;
  return counts;
 }

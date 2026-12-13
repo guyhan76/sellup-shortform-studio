@@ -166,12 +166,12 @@ function ledgerDetail(id){
  const items=data.contents.filter(x=>x.clientId===id);
  const contracts=(data.contracts||[]).filter(x=>x.clientId===id).sort((a,b)=>b.month.localeCompare(a.month));
  const info=(label,val)=>`<div><small>${label}</small><div>${e(val||'—')}</div></div>`;
- const vals=Object.entries(c.fileCounts||{}).map(([k,n])=>({business:'사업자등록증',proposal:'제안서',contract:'계약서'}[k]||'')+' '+n+'건').join(' · ');
+ const vals=Object.entries(c.fileCounts||{}).map(([k,n])=>({business:'사업자등록증',proposal:'제안서',quote:'견적서',contract:'계약서'}[k]||'')+' '+n+'건').join(' · ');
  modal('거래처 상세',`<div class="stack lg-details"><div class="row"><h2>${e(c.name)}</h2>${tag(row.status)}</div>
  <p class="muted small">${e(row.managementNo)} · ${e([c.industry,c.businessType,c.specialty].filter(Boolean).join(' / ')||'분류 미입력')}</p>
  <div class="lg-tools">${button('정보 수정','edit-client','secondary tiny','data-id="'+e(id)+'"')}
  <button type="button" class="secondary tiny" data-lg="contract" data-value="${e(id)}">월 계약 등록</button>
- <a class="secondary tiny" href="${filesLink(id)}">서류 관리 ↗</a></div>
+ <button type="button" class="secondary tiny" data-forms-for="${e(id)}">서식자료</button><a class="secondary tiny" href="${filesLink(id)}">서류 관리 ↗</a></div>
  <div class="lg-grid">
  ${info('영업담당자',row.sales)}${info('관리담당자',row.manager)}
  ${info('최초 계약일',row.first)}${info('최근 계약일',row.last)}

@@ -1,3 +1,4 @@
+import {businessForms} from './business-forms.mjs';
 import {statementAction} from './statements.mjs';
 import {assignLegacyNumbers,registrationFields} from './client-register.mjs';
 import {timeline,teamAt,teamReport,currentMonth,updateTeam} from './account-team.mjs';
@@ -153,7 +154,8 @@ async function state(u){
  for(const c of clients){
   const acct=byClient.get(c.id),other=byEmail.get(c.email);
   const inviteIssue=acct?'':!emailOK(c.email)?'missing':other?.role==='admin'?'admin':other?'taken':'';
-  const {privateFiles,...profile}=c;
+  const {privateFiles,privateForms,...profile}=c;
+  if(privateForms)profile.formCount=privateForms.filter(row=>!row.archived).length;
   const teamHistory=timeline(c);
   clientOutput.push({...profile,teamHistory,team:teamAt(teamHistory,currentMonth()),fileCounts:fileCounts(c),access:acct?(acct.active?'active':'blocked'):'none',inviteIssue,inviteExpires:pendingById.get(c.id)||null});
  }
@@ -186,6 +188,7 @@ async function saveRecord(kind,f,u){const id=uid(f.id),old=await getRow(kind,id)
    reviewFolder:url(f.reviewFolder??old?.reviewFolder,'folder'),raw:url(f.raw,'folder'),final:url(f.final,'folder')};
   // Only the separate admin archive endpoint may mutate document records.
   if(old?.privateFiles)x.privateFiles=old.privateFiles;
+  if(old?.privateForms)x.privateForms=old.privateForms;
   x.teamHistory=updateTeam(old,f.assignment);
   if(f.assignment!==undefined)await audit(u,'assign_team',id,f.assignment.month);
   if([x.raw,x.reviewFolder,x.final].some(Boolean)){
@@ -227,7 +230,7 @@ async function saveRecord(kind,f,u){const id=uid(f.id),old=await getRow(kind,id)
    capture(x,old,f,old?reviewVersion(old):'');
   }else{const time=txt(f.time,5);assert(!time||/^([01]\d|2[0-3]):[0-5]\d$/.test(time),'시간을 확인하세요.');x={...base,clientId,title,type:select(f.type,eventTypes),date:date(f.date,true),time,shared:f.shared}}
   await db.prepare(`INSERT INTO ${kind} VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET shared=excluded.shared,payload=excluded.payload`).run(id,clientId,x.shared?1:0,JSON.stringify(x),Date.now());
- }await audit(u,old?'update_'+kind:'create_'+kind,id);delete x.scriptPair;delete x.privateFiles;
+ }await audit(u,old?'update_'+kind:'create_'+kind,id);delete x.scriptPair;delete x.privateFiles;delete x.privateForms;
  if(x.production){x.productionToken=x.production.token;delete x.production}
  return x;
 }
@@ -315,6 +318,8 @@ async function productionAction(f,u){
 // Bundle first-party scripts before calculating the existing inline CSP hash.
 const asset=name=>readFileSync(resolve(ROOT,'public',name),'utf8');
 const html=Buffer.from(asset('index.html')
+ .replace('/* business form styles */',()=>asset('business-forms.css'))
+ .replace('/* business form scripts */',()=>asset('form-fields.mjs').replaceAll('export const ','const ')+'\n'+asset('business-forms.js'))
  .replace('/* statement styles */',()=>asset('statement.css'))
  .replace('/* statement scripts */',()=>asset('statement-math.mjs').replace('export function calculateStatement','function calculateStatement')+'\n'+asset('statement-ui.js'))
  .replace('/* ledger styles */',()=>asset('ledger.css'))
@@ -510,6 +515,7 @@ const server=http.createServer(async(req,res)=>{
    return {body:{ok:true},headers};
   }
   requireAdmin(u);
+  if(action==='business-forms')return {body:await businessForms(db,f,u,{getRow,uid,date,audit}),headers};
   if(action==='statements')return {body:await statementAction(db,f,u,{uid,getRow,txt,date,audit}),headers};
   if(action==='team-report')return {body:teamReport(await state(u),f.month),headers};
   if(action==='client-files')return {body:await clientFiles(db,f,u,{getRow,uid,fail,assert,txt,date,audit}),headers};
