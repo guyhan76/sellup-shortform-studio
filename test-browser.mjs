@@ -2,7 +2,7 @@
 import {chromium} from 'playwright';
 import {brief,rulePlan,speechGuide} from './planning.mjs';
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -145,8 +145,60 @@ try{
   ok(await contactMatches()&&await field('email').inputValue()===email,width+' px all five private fields survive reload with exact punctuation');
   profileFields.taxInvoiceEmail='new-billing'+width+'@example.test';
   await field('taxInvoiceEmail').fill(profileFields.taxInvoiceEmail);
-  await page.locator('#modal-form button[type=submit]').click();
-  await page.locator('dialog').waitFor({state:'hidden'});
+  ok(await field('salesOwner').inputValue()==='대표이사'&&await field('serviceOwner').inputValue()==='대표이사',width+' px one person can hold both roles');
+  await field('salesOwner').fill('영업 예시 '+width);
+  await field('serviceOwner').fill('관리 예시 '+width);
+  const fileScript='https://apis.google.com/js/api.js',archiveApi='https://www.googleapis.com/**';
+  await page.route(fileScript,route=>route.fulfill({contentType:'application/javascript',body:mockPicker.replace("?'clip':'folder'","?'clip':'businessParent"+width+"'")+'google.accounts=window.testAuth;'}));
+  let archiveMeta;
+  const fixtureFolder='bizDocuments'+width,fixtureFile='bizCertificate'+width,parent='businessParent'+width;
+  const certificate=Buffer.from('%PDF-1.7\nfixture\n%%EOF');
+  const folderAttrs={mimeType:'application/vnd.google-apps.folder',capabilities:{canAddChildren:true},ownedByMe:true,shared:false,trashed:false};
+  const archiveObjects=new Map([[parent,{id:parent,name:'예시 '+width,...folderAttrs}],...['folder','private','final'].map(id=>[id,{id,parents:[parent],...folderAttrs}])]);
+  await page.route(archiveApi,async route=>{
+   const req=route.request(),url=new URL(req.url()),id=url.pathname.split('/').at(-1);
+   const headers={'Access-Control-Allow-Origin':base,'Access-Control-Allow-Headers':'authorization,content-type,x-upload-content-type,x-upload-content-length','Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS','Access-Control-Expose-Headers':'Location'};
+   if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+   assert.equal(req.headers().authorization,'Bearer fixture');
+   if(id==='generateIds')return route.fulfill({headers,json:{ids:[fixtureFile,fixtureFolder]}});
+   if(req.method()==='GET'&&id==='files')return route.fulfill({headers,json:{files:[]}});
+   if(req.method()==='GET')return route.fulfill({headers,status:archiveObjects.has(id)?200:404,json:archiveObjects.get(id)||{}});
+   if(req.method()==='POST'&&!url.pathname.includes('upload')){
+    const folder={...folderAttrs,...req.postDataJSON()};archiveObjects.set(folder.id,folder);
+    return route.fulfill({headers,json:folder});
+   }
+   if(req.method()==='POST'){
+    archiveMeta=req.postDataJSON();
+    return route.fulfill({headers:{...headers,Location:req.url()+'&upload_id=fixture'},status:200,body:''});
+   }
+   assert.equal(req.method(),'PUT');
+   assert.deepEqual(req.postDataBuffer(),certificate);
+   archiveObjects.set(fixtureFile,{...folderAttrs,...archiveMeta,size:String(certificate.length),sha256Checksum:createHash('sha256').update(certificate).digest('hex')});
+   return route.fulfill({headers,json:{id:fixtureFile}});
+  });
+  await page.locator('#save-files').click();
+  await page.locator('#parent').click();
+  await page.locator('#path').filter({hasText:'예시 '+width+' / 관리서류'}).waitFor();
+  ok(await fits(page)&&await page.locator('#kinds button').count()===3,width+' px archive opens with private client folder and three document types');
+  await page.locator('#local').setInputFiles({name:'등록증.pdf',mimeType:'application/pdf',buffer:certificate});
+  await page.locator('#memo').fill('비공개 사업자 서류');
+  await page.locator('#save').click();
+  await page.locator('#status').filter({hasText:'1건 보관 완료'}).waitFor();
+  ok(archiveObjects.get(fixtureFolder).parents[0]===parent&&archiveMeta.parents[0]===fixtureFolder&&await fits(page),width+' px archive saves verified file under selected client and 관리서류');
+  await page.reload();
+  await page.locator('article').getByText('정보 수정').click();
+  await page.locator('#editMemo').fill('등록증 확인 완료');
+  await page.locator('#editSave').click();
+  await page.locator('article').getByText('등록증 확인 완료').waitFor();
+  ok(await page.locator('article a').getAttribute('href')==='https://drive.google.com/file/d/'+fixtureFile+'/view'&&await fits(page),width+' px file and memo persist after reload');
+  await page.unroute(fileScript);await page.unroute(archiveApi);
+  await page.getByRole('link',{name:/거래처 목록/}).click();
+  await page.locator('.client-card').filter({hasText:'예시 '+width}).getByText('서류 관리 1건').waitFor();
+  await page.locator('[data-action="team-report"]').click();
+  await page.locator('.team-card').filter({hasText:'영업 예시 '+width}).waitFor();
+  await page.locator('[data-action="team-management"]').click();
+  ok(await page.locator('.team-card').filter({hasText:'관리 예시 '+width}).isVisible()&&await fits(page),width+' px monthly manager and seller reports use separate assignments');
+  await page.locator('[data-action="team-back"]').click();
   await nav('drive');
   ok(await page.getByText('검수 폴더 · 내부용').first().isVisible()&&await fits(page),width+' px library fits');
   await nav('contents');

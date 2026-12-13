@@ -12,6 +12,7 @@ const slots=['raw','reviewFolder','final'];
 export function folderMap(client,others=[]){
  const all=slots.map(k=>folderId(client[k]));
  const foreign=new Set(others.filter(c=>c.id!==client.id).flatMap(c=>slots.map(k=>folderId(c[k]))));
+ for(const c of [client,...others])if(c.privateFiles?.folderId)foreign.add(c.privateFiles.folderId);
  const folders=Object.fromEntries(slots.map((k,i)=>[k,all[i]&&all.indexOf(all[i])===all.lastIndexOf(all[i])&&!foreign.has(all[i])?all[i]:'']));
  return {folders,scope:hash(JSON.stringify([client.id,folders]))};
 }
