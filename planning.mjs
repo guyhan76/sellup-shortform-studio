@@ -52,6 +52,22 @@ export function speechGuide(seconds,format='shortform'){
 }
 function action(b){return ({구매:'지금 구매해 보세요.',상담:'상담을 신청해 보세요.',예약:'원하는 시간에 예약해 주세요.',댓글:'댓글로 궁금한 점을 남겨 주세요.',DM:'DM으로 문의해 주세요.',저장:'필요할 때 다시 볼 수 있게 저장해 두세요.',팔로우:'다음 콘텐츠도 볼 수 있게 팔로우해 주세요.'})[b.goal]}
 
+function ruleAction(b){
+ const topic=b.topic.trim();
+ const item='‘'+topic+'’';
+ const keyword=b.offer.trim();
+ // No new channel, coupon or delivery promise in the offline outline.
+ const next={
+  구매:item+' 구매 옵션을 확인하고 주문해 보세요.',
+  상담:item+' 상담 때 지금 겪는 불편과 원하는 결과를 말씀해 주세요.',
+  예약:item+' 예약 시 원하는 날짜를 선택해 주세요.',
+  댓글:keyword?'댓글에 ‘'+keyword+'’ 남겨 주세요.':item+' 관련 질문을 댓글로 남겨 주세요.',
+  DM:item+' 관련 질문을 DM으로 보내 주세요.',
+  저장:'다음에 '+item+' 비교할 때 보도록 지금 저장해 두세요.',
+  팔로우:item+' 소식을 이어 보려면 팔로우해 주세요.'
+ }[b.goal];
+ return (b.goal!=='댓글'&&keyword?keyword+' · ':'')+next;
+}
 function cardCandidates(b){
  const short=v=>v.split(/\n/)[0].slice(0,80).trim();
  const problem=short(b.problem),gain=short(b.benefit),topic=short(b.topic);
@@ -84,11 +100,12 @@ function ruleHooks(b){
   }
   return chosen.length>=2?chosen:fallback;
  };
- const audience=phrase(b.target||b.problem,5,'첫 사용자');
+ const concern=phrase(b.problem,5,'').replace(/(?:은|는|이|가|을|를|에|에서|도|만|부터)$/,'');
+ const audience=b.target?phrase(b.target,5,'첫 사용자'):concern.length>=2?concern:'첫 사용자';
  const gain=phrase(b.benefit,5,'사용 차이').replace(/(?:을|를|에)$/,'')||'사용 차이';
  const headlines=['확인','비교','볼까요?'].map((verb,i)=>{
   const parts={audience,gain,number:'1컷',verb};
-  const text=[audience+' '+gain+' 1컷 확인',audience+', '+gain+' 1컷 비교',audience+' '+gain+' 1컷 볼까요?'][i];
+  const text=[audience+' '+gain+' 1컷 확인',audience+'? 1컷 '+gain+' 비교',audience+' '+gain+' 1컷 볼까요?'][i];
   return {parts,text,empathy:i===0&&/[?？요]/.test(b.problem)?5:4,benefit:5,curiosity:i===2?5:4,
    reason:['불편을 겪는 사람이 얻는 이익을 짚습니다.','한 장면에서 달라지는 점을 비교합니다.','시연 결과를 먼저 궁금하게 합니다.'][i]};
  });
@@ -96,8 +113,8 @@ function ruleHooks(b){
 }
 export function rulePlan(b){
  const target=b.target||'해당 고민을 겪는 잠재 고객 (제안 타겟)';
- const cta=(b.offer?b.offer+' · ':'')+action(b);
  const card=b.format==='cardnews';
+ const cta=card?(b.offer?b.offer+' · ':'')+action(b):ruleAction(b);
  const {headlines,recommended}=card?cardCandidates(b):ruleHooks(b),hook=headlines[recommended].text;
  const shots=[
   ['첫 화면에 고민이 드러나는 순간을 크게 담습니다.','인사 없이 바로 시작하고 첫 문장을 화면 중앙에 배치합니다.'],
@@ -106,7 +123,8 @@ export function rulePlan(b){
   ['마지막 장면에 행동 한 가지만 남깁니다.','자막이 하단 버튼과 겹치지 않게 배치합니다.']
  ];
  const problem=b.problem,solution=b.benefit+(b.evidence?'\n'+b.evidence:'');
- const intro=['또 여기서 막히셨나요?','어디가 달라질까요?','이럴 땐 어떻게 할까요?'].find(x=>x!==problem);
+ const gain=headlines[recommended].parts?.gain;
+ const intro=card?hook:[gain+', 어떻게 가능할까요?',gain+', 차이가 보이나요?'].find(x=>x!==problem);
  const bridge='그래서 ‘'+b.topic+'’부터 살펴볼게요.';
  const dialogue=card?[hook,problem,solution,cta]:[intro,problem,bridge,solution,cta];
  const subtitles=card?[hook,problem,b.benefit,b.goal]:[hook,problem,b.topic,b.benefit,b.goal];
@@ -223,7 +241,14 @@ export async function generatePlan(b,mode,env=process.env,fetcher=fetch){
   const hooks=selectHooks(result,result.quality.proof.length);
   checkOpening(lines[0],hooks.headlines);
   checkCTA(result,b,result.quality.issues);
-  if(result.quality.issues.some(s=>s.includes('게시 캡션의 마지막 행동')))result.caption=result.cta;
+  if(result.quality.issues.some(s=>s.includes('게시 캡션의 마지막 행동'))){
+   const captionLines=result.caption.trim().split('\n');
+   const index=captionLines.findLastIndex(line=>line.trim()&&!line.trim().startsWith('#'));
+   if(index>=0)captionLines[index]=result.cta;
+   else captionLines.unshift(result.cta);
+   result.caption=captionLines.join('\n');
+   if(result.caption.length>2000)fail('캡션의 분량을 확인해 주세요.',502);
+  }
   result={...result,...hooks};
   result.scenes[0].subtitle=result.headlines[result.recommended].text;
   result.quality=assess(result,b);

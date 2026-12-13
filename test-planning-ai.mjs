@@ -98,4 +98,8 @@ for(const duration of [15,20,30]){
  const p=rulePlan(brief({...input,duration,target:'전시 일정이 궁금한 첫 관람객',benefit:'전시 날짜와 입장 가능 시간을 한눈에 비교할 수 있어요.'}));
  ok(p.headlines.every(h=>Array.from(h.text.replace(/\s/g,'')).length<=16)&&p.scenes.length===5&&p.scenes.at(-1).end===duration&&p.scenes[0].dialogue!==p.scenes[0].subtitle,duration+'s free draft has compact first frame and separate hook');
 }
+const reply=rulePlan(brief({...input,goal:'댓글',offer:'달력'}));
+ok(reply.cta==='댓글에 ‘달력’ 남겨 주세요.'&&reply.scenes.at(-1).dialogue===reply.cta&&!reply.cta.includes('DM'),'Free CTA uses supplied keyword only and does not promise delivery');
+const updated=await paidFixture({caption:'가방 옆 칸이 좁다면?\n저장하세요.\n#캠핑'});
+ok(updated.caption==='가방 옆 칸이 좁다면?\n'+updated.cta+'\n#캠핑','CTA repair keeps existing caption and hashtags');
 console.log(count+' AI fixture checks passed.');
