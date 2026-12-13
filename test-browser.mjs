@@ -294,6 +294,7 @@ try{
   ok(await clean()&&await el('refNext').isHidden()&&!await el('spoken').inputValue(),width+' px denied link shows no forms or fabricated transcript');
   ok(await el('adaptPanel').isHidden()&&await el('loadReel').isEnabled(),width+' px failed link allows retry without advancing');
   ok(await el('fileRow').isVisible()&&await el('openOriginal').getAttribute('href')==='https://www.instagram.com/reel/test_clip/'&&await fits(ref),width+' px link recovery with inline file picker');
+  ok(await el('openOriginal').isVisible()&&await el('morePanel').isHidden(),width+' px public original accessible without expanding extra fields');
   ok(await el('reelGuide').isVisible()&&!await el('switchCards').isVisible()&&await el('videoFileLabel').innerText()==='영상 또는 녹화본 첨부',width+' px failed Reel offers an inline recording instead of an album');
   await ref.route('**/api/reference/link',r=>{
    const input=r.request().postDataJSON();

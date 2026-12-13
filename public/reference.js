@@ -287,6 +287,9 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  api('reference/connections').then(config=>{connections=config;connectionButtons()}).catch(()=>{});
  function recovery(show){
   $('reelInput').classList.toggle('reelRecovery',show);
+  const original=$('openOriginal');
+  if(show)$('mediaStatus').after(original);
+  else $('platformLabel').after(original);
   toggle('reelGuide',show);
   say('videoFileLabel',show?'영상 또는 녹화본 첨부':'영상 첨부');
  }
