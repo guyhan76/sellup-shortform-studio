@@ -66,7 +66,7 @@ try{
  const ca=(await state(a)).clients[0];
  ok(ca.raw===detail.raw&&ca.final===detail.final&&['reviewFolder','homepage','tone','intro','target','color','instagram'].every(k=>!(k in ca)),'Only customer-facing folders reach the customer');
  const draft=(await request(admin,'plan',{mode:'rules',topic:'예시 머그',problem:'컵을 자주 바꾸시나요?',benefit:'두 가지 손잡이',goal:'저장',duration:30})).data;
- ok(draft.mode==='rules'&&draft.headlines.length===3&&draft.scenes.map(s=>s.end-s.start).join('/')==='3/5/15/7','Lecture draft uses 3 hooks and four timed scenes');
+ ok(draft.mode==='rules'&&draft.headlines.length===3&&draft.scenes.map(s=>s.end-s.start).join('/')==='3/5/3/12/7'&&draft.scenes.map(s=>s.role).join('/')==='인트로/문제 제기/상품 전환/문제 해결/CTA','Lecture draft uses 3 hooks and five timed scenes in order');
  const item={id:'film',clientId:basic.id,type:'매출전환형',title:'테스트',hook:draft.headlines[draft.recommended].text,
   script:draft.scenes.map(x=>x.dialogue).join('\n'),caption:draft.caption,stage:'기획',shared:false,note:'internal',raw:clip('internal')};
  await request(admin,'contents',item);

@@ -78,7 +78,7 @@ function formatPlan(p){
   '【헤드카피】',
   ...p.headlines.map((h,i)=>(i===p.recommended?'✅추천 ':'')+h.text+'\n공감 '+star(h.empathy)+' · 이기심 '+star(h.benefit)+' · 호기심 '+star(h.curiosity)+'\n'+h.reason),
   '【타겟】',p.target,p.concept,'【인트로】',scene(p.scenes[0]),
-  '【본문】',...p.scenes.slice(1,3).map(scene),'【CTA】',scene(p.scenes[3]),'촬영 팁',p.tips,
+  '【본문】',...p.scenes.slice(1,-1).map(scene),'【CTA】',scene(p.scenes.at(-1)),'촬영 팁',p.tips,
   ...(p.cards.length?['【카드뉴스 · 8장 4:5】',...p.cards.map(c=>c.title+'\n'+c.body+'\n디자인: '+c.direction)]:[])
  ].filter(Boolean).join('\n\n');
 }
@@ -98,7 +98,7 @@ function checkPacing(){
   const line=script.slice(at+marker.length+1).split(/\n(?:\[자막\]|촬영:|편집:|\n)/,1)[0].trim();
   const chars=Array.from(line.replace(/\[(친구|진행자)\]/g,'').replace(/[^\p{L}\p{N}]/gu,'')).length;
   const unfinished=/(?:하면|두면|보면|라면|는데|니까|하고|해서|다가|지만|려면)[\s….,'”"]*$/u.test(line);
-  const hint=chars>max?'대사를 줄여 보세요.':chars<min&&role==='해결·근거'?'시연 과정과 결과를 대사로 들려주세요.':chars<min?'전달할 내용을 조금 더 구체화해 보세요.':'';
+  const hint=chars>max?'대사를 줄여 보세요.':chars<min&&['문제 해결','해결·근거'].includes(role)?'시연 과정과 결과를 대사로 들려주세요.':chars<min?'전달할 내용을 조금 더 구체화해 보세요.':'';
   if(hint||unfinished)issues.push(label+' · '+chars+'자 (권장 '+min+'~'+max+'자) '+[unfinished?'문장 끝을 확인하세요.':'',hint].filter(Boolean).join(' '));
  }
  paceNote.textContent=issues.join('\n');

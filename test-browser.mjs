@@ -207,7 +207,7 @@ try{
    if(requests.length===2)return route.fulfill({status:502,json:{error:'모의 응답 오류'}});
    const plan=rulePlan(brief(data));
    plan.scenes[0].dialogue='다음 주에 어떤 일정이 있는지 달력에서 모두 확인해 보세요';
-   plan.scenes[2].dialogue='여기다 적어두면';
+   plan.scenes[3].dialogue='여기다 적어두면';
    return route.fulfill({json:{...plan,mode:'ai',quality:{heads:['예시'],points:['공간','손잡이'],proof:['여기다'],selection:'예시',goal:'구매',issues:['주문 경로 확인']},speechGuide:speechGuide(30),concept:'예시',review:'모의 검토 '+requests.length}});
   });
   await aiPage.goto(base+'/?next=plan');
@@ -228,11 +228,11 @@ try{
   const draft=aiPage.locator('#draftScript');
   const pace=aiPage.locator('#paceNote');
   const initialPace=await pace.innerText();
-  ok(await pace.isVisible()&&['0–3초','8–23초','문장 끝','시연 과정'].every(t=>initialPace.includes(t)),width+' px long hook and incomplete short body flagged before saving');
+  ok(await pace.isVisible()&&['0–3초','11–23초','문장 끝','시연 과정'].every(t=>initialPace.includes(t)),width+' px long hook and incomplete short body flagged before saving');
   ok(requests[0].presentation==='1인 시연형'&&requests[0].route==='프로필 링크'&&await aiPage.getByText('주문 경로 확인').isVisible(),width+' px show quality warning and send explicit order route');
   const original=await draft.inputValue();
   await draft.fill(original.replace('다음 주에 어떤 일정이 있는지 달력에서 모두 확인해 보세요','일정 또 놓쳤어요?').replace('여기다 적어두면','먼저 달력에서 이번 주를 열어요. 화요일에는 티저, 금요일에는 음원 공개를 적어요. 두 팀의 날짜가 한눈에 들어오죠.'));
-  ok(!/0–3초|8–23초/.test(await pace.textContent())&&requests.length===1,width+' px pacing updates locally after manual edits');
+  ok(!/0–3초|11–23초/.test(await pace.textContent())&&requests.length===1,width+' px pacing updates locally after manual edits');
   ok(await aiPage.getByText(/편집 전 원안/).isVisible()&&await fits(aiPage),width+' px never endorse edited copy with original checks');
   await draft.fill('직접 편집한 원고');
   await aiPage.locator('#revisePlan').click();
@@ -248,7 +248,7 @@ try{
   ok(await draft.inputValue()==='직접 편집한 원고'&&await fits(aiPage)&&requests.length===3,width+' px restore last draft without another request');
   await aiPage.close();
   const ref=await context.newPage();
-  const fixture={title:'출근 가방과 컵',quality:{heads:['타겟 직장인'],points:['공간','휴대'],proof:['손잡이'],selection:'휴대',goal:'저장',issues:['수치 근거 확인']},analysis:{hook:'상황부터 시작',need:'공간',transition:'고민을 보여준 뒤 소개',rhythm:'한 컷씩'},target:'출근하는 사람',headlines:['바쁜 아침','가방이 꽉 찼나요?','손잡이부터 접어 보세요'].map(text=>({text,empathy:4,benefit:5,curiosity:3,reason:'사용 장면'})),recommended:1,body:['가방이 작을 때','손잡이를 접으면 돼요.','이 컵은 옆 칸에 넣어요.'],cta:'저장해요.',caption:'접는 방법을 저장해요.',directions:'정면 촬영',review:'손잡이 확인'};
+  const fixture={title:'출근 가방과 컵',quality:{heads:['타겟 직장인'],points:['공간','휴대'],proof:['손잡이'],selection:'휴대',goal:'저장',issues:['수치 근거 확인']},analysis:{hook:'상황부터 시작',need:'공간',transition:'고민을 보여준 뒤 소개',rhythm:'한 컷씩'},target:'출근하는 사람',headlines:['바쁜 아침','가방이 꽉 찼나요?','손잡이부터 접어 보세요'].map(text=>({text,empathy:4,benefit:5,curiosity:3,reason:'사용 장면'})),recommended:1,body:['또 안 들어가죠?','손잡이가 걸려요.','이 접이식 컵을 봐요.','손잡이를 접으면 옆 칸에 들어가요.'],cta:'저장해요.',caption:'접는 방법을 저장해요.',directions:'정면 촬영',review:'손잡이 확인'};
   let sourcePayload,savePayload,reads=0;
   const el=id=>ref.locator('#'+id);
   const centeredPicker=async id=>ok(await el(id).evaluate(input=>{
@@ -345,18 +345,22 @@ try{
   await el('refHead').waitFor();
   ok(sourcePayload.reference.action==='손동작'&&sourcePayload.reference.spoken==='참고 대사'&&!sourcePayload.url&&await fits(ref),width+' px reel text and movement survive review');
   ok(await el('refTitle').inputValue()===fixture.title&&await el('refIntro').inputValue()===fixture.body[0]&&
-    await el('refBody').inputValue()===fixture.body[1]&&await el('refTransition').inputValue()===fixture.body[2]&&await el('refCTA').inputValue()===fixture.cta&&
+    await el('refProblem').inputValue()===fixture.body[1]&&await el('refBody').inputValue()===fixture.body[3]&&await el('refTransition').inputValue()===fixture.body[2]&&await el('refCTA').inputValue()===fixture.cta&&
     await el('refPost').inputValue()===fixture.caption&&await el('refHead').inputValue()===fixture.headlines[1].text,width+' px distinct title, recommended header, intro, solution, product transition, CTA and caption');
-  await el('refIntro').fill('직접 쓴 인트로');await el('refTitle').fill('수정한 제목');await el('refPost').fill('수정한 캡션');
+  await el('refHead').fill('이 문장은 첫 화면에서 전부 읽기에는 너무 길어서 반드시 줄여야 합니다.');
+  ok(await el('hookNote').isVisible()&&await fits(ref),width+' px long manual hook gets a local hint');
+  await el('refHead').fill(fixture.headlines[1].text);
+  ok(await el('hookNote').isHidden()&&await el('refProblem').isVisible(),width+' px short hook clears the hint');
+  await el('refProblem').fill('수정한 불편');await el('refIntro').fill('직접 쓴 인트로');await el('refTitle').fill('수정한 제목');await el('refPost').fill('수정한 캡션');
   await el('refRevise').click();await el('runRevision').click();
   ok(!sourcePayload.revision&&await el('revisionStatus').isVisible(),width+' px revision needs fresh consent');
   await ref.route('**/api/reference/plan',r=>r.fulfill({status:502,json:{error:'다시 쓰기 실패'}}),{times:1});
   await el('reviseOK').check();await el('runRevision').click();await el('revisionStatus').filter({hasText:'다시 쓰기 실패'}).waitFor();
   ok(!await el('reviseOK').isChecked()&&await el('refIntro').inputValue()==='직접 쓴 인트로',width+' px failed regeneration preserves edits and clears consent');
   await el('reviseOK').check();await el('runRevision').click();await el('refRestore').waitFor();
-  ok(sourcePayload.revision.body.includes('직접 쓴 인트로')&&sourcePayload.revision.title==='수정한 제목'&&sourcePayload.revision.caption==='수정한 캡션'&&await fits(ref),width+' px regenerate from edits without a mandatory instruction');
+  ok(sourcePayload.revision.body.includes('직접 쓴 인트로')&&sourcePayload.revision.body.includes('수정한 불편')&&sourcePayload.revision.title==='수정한 제목'&&sourcePayload.revision.caption==='수정한 캡션'&&await fits(ref),width+' px regenerate from edits without a mandatory instruction');
   await el('refRestore').click();await el('refSave').click();await el('refSaved').filter({hasText:'내부 기획으로 저장'}).waitFor();
-  ok(savePayload.title==='수정한 제목'&&savePayload.caption==='수정한 캡션'&&['직접 쓴 인트로','【문제 해결】',fixture.body[1],'【상품 전환】',fixture.body[2],fixture.cta].every(s=>savePayload.script.includes(s))&&!savePayload.shared,width+' px restored script saved with all sections');
+  ok(savePayload.title==='수정한 제목'&&savePayload.caption==='수정한 캡션'&&savePayload.script.includes(['【인트로】','직접 쓴 인트로','【문제 제기】','수정한 불편','【상품 전환】',fixture.body[2],'【문제 해결】',fixture.body[3]].join('\n'))&&savePayload.script.endsWith('【CTA】\n\n'+fixture.cta)&&!savePayload.shared,width+' px restored script saved with all sections');
   await ref.reload();
   await el('planClient').selectOption({label:clientName});
   await ref.locator('[data-source=text]').click();
@@ -375,7 +379,8 @@ try{
   await el('planClient').selectOption({label:clientName});await el('archiveToggle').click();
   await ref.locator('[data-filter=pair]').click();await el('archiveQuery').fill('팔자주름');
   await el('archiveList').getByText('테스트 확정본 '+width).click();
-  ok((await el('archiveText').innerText()).includes(fixture.body[1])&&!(await el('archiveText').innerText()).includes('팔자주름'),width+' px saved final script retrieved after reload');
+  const confirmedText=await el('archiveText').innerText();
+  ok(fixture.body.every(s=>confirmedText.includes(s))&&confirmedText.indexOf(fixture.body[2])<confirmedText.indexOf(fixture.body[3])&&!(await el('archiveText').innerText()).includes('팔자주름'),width+' px saved final script retrieved after reload');
   await el('viewOriginal').click();
   ok((await el('archiveText').innerText()).includes('팔자주름')&&!(await el('archiveText').innerText()).includes('아직 각색하지')&&await fits(ref),width+' px source and generated copy stay bound across edits and reload');
   await el('archiveQuery').fill('없는 문구 abcde');

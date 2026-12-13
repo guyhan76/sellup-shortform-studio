@@ -25,9 +25,9 @@ for(const broken of [
 }
 ok(unexpected===0,'Missing or malformed scope stops before any network request');
 ok((await generatePlan(b,'rules',{},async()=>{unexpected++})).mode==='rules'&&unexpected===0,'Free drafts work without project configuration');
-const parts={audience:'관람객',number:'2가지',gain:'일정',verb:'보세요'};
+const parts={audience:'첫 관람객',number:'1컷',gain:'전시 날짜',verb:'확인'};
 const design={points:['지도에서 동선 파악','달력에서 일정 확인'],selection:'날짜를 확인한다',proof:['전시 날짜'],path:'',item:'',reward:''};
-const mock={...rules,design,headlines:rules.headlines.map(h=>({...h,parts})),concept:'첫 화면은 달력',review:'날짜 표기 확인',recommended:1};
+const mock={...rules,design,headlines:rules.headlines.map((h,i)=>({...h,parts:{...parts,verb:['확인','비교','볼까요?'][i]},text:'첫 관람객 전시 날짜 1컷 '+['확인','비교','볼까요?'][i]})),concept:'첫 화면은 달력',review:'날짜 표기 확인',recommended:1};
 const request=brief({...input,organization_id:'org-private',project_id:'proj_private',clientId:'private-id',email:'private@example.test',intro:'private-intro',raw:'private-drive',revision:{request:'첫 문장 압축',script:'전시회',hook:'달력',caption:'저장',note:'private-note'}});
 let calls=0;
 const result=await generatePlan(request,'ai',env,async(url,init)=>{
@@ -37,7 +37,7 @@ const result=await generatePlan(request,'ai',env,async(url,init)=>{
  assert.equal(Object.keys(spec.properties).at(-1),'design');
  assert.deepEqual(spec.properties.headlines.items.properties.parts.required,['audience','gain','number','verb']);
  assert.equal('text' in spec.properties.headlines.items.properties,false);
- ok(['훅 6~14자','해결·근거 45~75자','문장 3개','화면 없이 대사만'].every(part=>body.instructions.includes(part)),'Korean dialogue budgets and spoken demonstration in the request');
+ ok(['인트로 6~14자','문제 해결 36~60자','상품 전환 9~15자','문장 3개','화면 없이 대사만'].every(part=>body.instructions.includes(part)),'Korean dialogue budgets and spoken demonstration in the request');
  ok(init.headers['OpenAI-Project']==='proj_test'&&init.headers['OpenAI-Organization']==='org-test','Provider scope comes only from server configuration');
  ok(!init.body.includes('proj_test')&&!init.body.includes('org-test'),'Billing scope stays out of the prompt');
  ok(url==='https://api.openai.com/v1/responses'&&init.redirect==='error'&&!body.store&&body.text.format.strict,'Fixed endpoint and strict nonstored request');
@@ -45,18 +45,18 @@ const result=await generatePlan(request,'ai',env,async(url,init)=>{
  ok(['1차 강의','2차 강의','이문공호','A형','노출형','최종안','숙제 1','숙제 2','design.proof'].every(t=>body.instructions.includes(t)),'Both lecture guides, objective and review included');
  return {ok:true,json:async()=>({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify(mock)}]}]})};
 });
-ok(result.speechGuide.length===4&&result.speechGuide[2].start===8&&result.speechGuide[2].end===23,'Authoritative 30-second guide returned for editor checks');
-ok(speechGuide(20)[2].min===30&&speechGuide(15)[2].max===35&&speechGuide(15)[3].min<=speechGuide(15)[3].max,'Shorter plans use their own dialogue budgets');
+ok(result.speechGuide.length===5&&result.speechGuide[2].start===8&&result.speechGuide[2].end===11&&result.speechGuide[3].end===23,'Authoritative 30-second guide returned for editor checks');
+ok(speechGuide(20)[3].min===24&&speechGuide(15)[3].max===25&&speechGuide(15)[4].min<=speechGuide(15)[4].max,'Shorter plans use their own dialogue budgets');
 ok(calls===1&&result.mode==='ai'&&result.review===mock.review,'One request with in-response review');
-ok(result.scenes[0].dialogue===mock.scenes[0].dialogue&&result.scenes[0].dialogue!==mock.headlines[1].text&&result.scenes[0].subtitle===mock.headlines[1].text&&result.scenes[3].dialogue===result.cta,'Recommended subtitle and CTA aligned without overwriting the opening line');
+ok(result.scenes[0].dialogue===mock.scenes[0].dialogue&&result.scenes[0].dialogue!==result.headlines[result.recommended].text&&result.scenes[0].subtitle===result.headlines[result.recommended].text&&result.recommended===0&&result.scenes[4].dialogue===result.cta,'Recommended subtitle and CTA aligned without overwriting the opening line');
 for(const [key,patch] of Object.entries({
  duplicate:{headlines:Array(3).fill(mock.headlines[0])},missing:{review:''},editing:{scenes:mock.scenes.map(s=>({...s,edit:''}))},
  price:{caption:'지금 9,900원'},promise:{cta:'무조건 성공'},wrongFormat:{cards:[{}]}
 })){
  assert.throws(()=>validatePlan({...mock,...patch},b),e=>e.status===502);ok(true,key+' rejected');
 }
-const cards=rulePlan(brief({...input,format:'cardnews'})).cards;
-ok(validatePlan({...mock,cards,caption:'지금 9,900원'},{...b,format:'cardnews',offer:'9900원'}).cards.length===8,'Verified price and eight cards accepted');
+const {cards,scenes:cardScenes}=rulePlan(brief({...input,format:'cardnews'}));
+ok(validatePlan({...mock,cards,scenes:cardScenes,caption:'지금 9,900원'},{...b,format:'cardnews',offer:'9900원'}).cards.length===8,'Verified price and eight cards accepted');
 let attempts=0;
 for(const status of [401,403,429,500]){
  await assert.rejects(generatePlan(b,'ai',env,async()=>{attempts++;return {ok:false,status,json:()=>({error:'private'})}}),e=>e.status>=400&&!e.message.includes('private'));
@@ -65,7 +65,7 @@ ok(attempts===4,'Provider failures never trigger automatic retry or expose raw e
 const buy=brief({...input,topic:'접이식 컵',goal:'구매',presentation:'1인 시연형',route:'프로필 링크에서 접이식 컵 주문',evidence:'손잡이를 접고 뚜껑을 끼운다.'});
 const demo={...mock,headlines:['캠핑족, 짐 줄이는 2단계 따라 해요','캠핑족, 짐 줄이는 2단계 볼까요?','캠핑족, 짐 줄이는 2단계 확인해요'].map((text,i)=>({...mock.headlines[i],text,parts:{audience:'캠핑족',number:'2단계',gain:'짐 줄이는',verb:['따라 해요','볼까요?','확인해요'][i]}})),
  design:{points:['가방에 컵 수납','손잡이 접어 폭 줄이기'],selection:'짐을 줄이는 두 동작을 보여 준다.',proof:['손잡이를 접고','뚜껑을 끼워요'],path:'프로필 링크',item:'접이식 컵',reward:''},
- scenes:mock.scenes.map((v,i)=>({...v,dialogue:['컵이 또 걸려요?','가방 옆 주머니에 컵 손잡이가 매번 걸려요.','손잡이를 접고 뚜껑을 끼워요. 아까 옆으로 튀어나왔던 손잡이가 컵 옆에 붙어 있죠? 옆에 넣고 지퍼를 닫으면 가방에 여유가 생겨요.','주문하세요.'][i]})),
+ scenes:mock.scenes.map((v,i)=>({...v,dialogue:['컵이 또 걸려요?','가방 옆 주머니에 컵 손잡이가 매번 걸려요.','이 접이식 컵을 볼게요.','손잡이를 접고 뚜껑을 끼워요. 아까 옆으로 튀어나왔던 손잡이가 컵 옆에 붙어 있죠? 옆에 넣고 지퍼를 닫으면 가방에 여유가 생겨요.','주문하세요.'][i]})),
  cta:'프로필 링크에서 접이식 컵을 주문하세요.',caption:'프로필 링크에서 접이식 컵을 주문하세요.'};
 const qa=(patch={})=>validatePlan({...demo,...patch},buy).quality;
 ok(qa().issues.length===0&&qa().heads.every(x=>x.includes('2단계')),'One-person order has all four spans, both demonstrations and purchase route');
@@ -84,4 +84,22 @@ ok(qa({design:{...demo.design,path:'프로필 링크를 눌러서'}}).issues.len
 const unmatched=qa({design:{...demo.design,proof:['통을 접고 고정한다','뚜껑 장착']}});
 ok(unmatched.issues.some(x=>x.includes('대조하지 못했습니다'))&&!unmatched.issues.some(x=>x.includes('근거 0개'))&&!unmatched.proof.length,'Unmatched input excerpts are not zero demonstrations');
 ok(qa({scenes:demo.scenes.map(x=>({...x,dialogue:'짧아요.'}))}).issues.some(x=>x.includes('30초')),'Short spoken draft marked even when visual cues are long');
+const paidFixture=patch=>generatePlan(buy,'ai',env,async()=>({ok:true,json:async()=>({status:'completed',output:[{content:[{type:'output_text',text:JSON.stringify({...demo,...patch})}]}]})}));
+const plan=await paidFixture({headlines:fragments});
+ok(plan.scenes.map(s=>s.role).join('/')==='인트로/문제 제기/상품 전환/문제 해결/CTA'&&plan.scenes[0].subtitle===plan.headlines[plan.recommended].text,'Direct AI uses five stages and a checked opening');
+for(const patch of [
+ {cta:'프로필 링크에서 주문하세요.'},
+ {cta:'프로필 링크에서 접이식 컵을 주문하고 댓글을 남겨 주세요.'},
+ {design:{...demo.design,proof:['이 접이식 컵을 볼게요.']}},
+ {scenes:demo.scenes.map((s,i)=>i?s:{...s,dialogue:'오늘은 캠핑을 떠날 때 짐을 줄이는 방법을 자세히 알려 드릴게요.'})}
+])await assert.rejects(paidFixture(patch),e=>e.status===502);
+ok(true,'Direct AI checks CTA, proof outside solution and first spoken line before publishing a draft');
+for(const duration of [15,20,30]){
+ const p=rulePlan(brief({...input,duration,target:'전시 일정이 궁금한 첫 관람객',benefit:'전시 날짜와 입장 가능 시간을 한눈에 비교할 수 있어요.'}));
+ ok(p.headlines.every(h=>Array.from(h.text.replace(/\s/g,'')).length<=16)&&p.scenes.length===5&&p.scenes.at(-1).end===duration&&p.scenes[0].dialogue!==p.scenes[0].subtitle,duration+'s free draft has compact first frame and separate hook');
+}
+const reply=rulePlan(brief({...input,goal:'댓글',offer:'달력'}));
+ok(reply.cta==='댓글에 ‘달력’ 남겨 주세요.'&&reply.scenes.at(-1).dialogue===reply.cta&&!reply.cta.includes('DM'),'Free CTA uses supplied keyword only and does not promise delivery');
+const updated=await paidFixture({caption:'가방 옆 칸이 좁다면?\n저장하세요.\n#캠핑'});
+ok(updated.caption==='가방 옆 칸이 좁다면?\n'+updated.cta+'\n#캠핑','CTA repair keeps existing caption and hashtags');
 console.log(count+' AI fixture checks passed.');

@@ -6,7 +6,7 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
  let video=$('preview');
  const channels={instagram:'인스타그램 릴스',youtube:'유튜브 쇼츠',tiktok:'틱톡'};
  const inputs=['originalTitle','publicTitle','spoken','subtitle','action','slides','cardScenes','refCaption','refTopic','refFacts','refRoute','refTarget','refTone','refChanges'];
- const fields=['refTitle','refHead','refIntro','refTransition','refBody','refCTA','refPost'];
+ const fields=['refTitle','refHead','refIntro','refProblem','refTransition','refBody','refCTA','refPost'];
  const read=()=>Object.fromEntries(fields.map(k=>[k,val(k)]));
  let connections={},cancelImport=null,undoText=null;
  let loadedUrl='',loadedPlatform='',stale=false;
@@ -890,7 +890,7 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
   if(e.target!==$('cardOK'))$('cardOK').checked=false;
   if(e.target!==$('adaptOK'))$('adaptOK').checked=false;
   if(e.target!==$('extractOK'))$('extractOK').checked=false;
-  if(e.target===$('refHead'))markChoice();
+  if(e.target===$('refHead')||e.target===$('refIntro'))markChoice();
   if(step===3&&current?.saved&&fields.includes(e.target.id)){
    current.saved=current.confirmed=false;current.id=crypto.randomUUID();
    say('refSaved','수정한 대본은 새 내부 초안으로 저장됩니다.');controls();
@@ -898,12 +898,17 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
  };
  const stars=n=>'★'.repeat(n)+'☆'.repeat(5-n);
  function markChoice(){
+  const note=$('hookNote'),headline=val('refHead'),opening=val('refIntro').replace(/^\[(친구|진행자)\]\s*/,'');
+  const long=Array.from(headline.replace(/\s/gu,'')).length>16;
+  const slow=!/^\[(자막|동작|화면)\]/.test(opening)&&Array.from(opening.replace(/[^\p{L}\p{N}]/gu,'')).length>14;
+  note.hidden=current.format==='cardnews'||(!long&&!slow);
+  note.textContent=note.hidden?'':long?'첫 화면은 공백 제외 16자 이내를 권장합니다.':'첫 대사는 14자 이내를 권장합니다.';
   for(const [i,b] of [...$('choices').children].entries())b.setAttribute('aria-pressed',String(val('refHead')===current.plan.headlines[i].text));
  }
  function render(){
   const {plan,values,client,type,format}=current;
   const cards=format==='cardnews';
-  toggle('introRow',!cards);toggle('transitionRow',!cards);
+  toggle('introRow',!cards);toggle('problemRow',!cards);toggle('transitionRow',!cards);
   say('bodyLabel',cards?'카드 2~7장':'문제 해결');
   $('refBody').maxLength=cards?5000:800;
   $('refBody').rows=cards?10:4;
@@ -922,15 +927,18 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
   $('observations').replaceChildren(...[[current.infoOnly?'참고한 공개 정보':'첫 장면',a.hook],['시청자 고민',a.need],['해결책이 등장하는 순간',a.transition],['전개 순서',a.rhythm],['새 대본의 타겟',plan.target],['연출 지시',plan.directions]].map(([label,content])=>{
    const p=document.createElement('p'),b=document.createElement('strong');b.textContent=label;p.append(b,'\n'+content);return p;
   }));
-  say('transitionLabel',current.brief.goal==='상담'?'상담 전환':'상품 전환');
+  say('transitionLabel',transitionLabel());
   if(plan.editorial)say('refLabel',$('refLabel').textContent+' · 강의 기준 보완안');
   say('refSaved',current.confirmed?'대본 보관함에 확정 저장했습니다.':current.saved?'저장한 초안입니다.':'확정하면 이 대본에 사용한 원문과 기획 대본이 보관함에 함께 저장됩니다.');
   toggle('refRestore',!!prior);showStep(3);controls();
   panel.scrollIntoView({block:'start'});
  }
+ function transitionLabel(){
+  return ['상담','예약'].includes(current.brief.goal)?'서비스 전환':'상품 전환';
+ }
  function bodyText(){
   return current.format==='cardnews'?val('refBody'):
-   ['【인트로】',val('refIntro'),'【문제 해결】',val('refBody'),current.brief.goal==='상담'?'【상담 전환】':'【상품 전환】',val('refTransition')].join('\n');
+   ['【인트로】',val('refIntro'),'【문제 제기】',val('refProblem'),'【'+transitionLabel()+'】',val('refTransition'),'【문제 해결】',val('refBody')].join('\n');
  }
  function generate(rewrite){
   const status=rewrite?'revisionStatus':'adaptStatus';
@@ -950,9 +958,9 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
    const plan=await api('reference/plan',b);
    if(client.id!==getClient()?.id)reason('거래처를 다시 확인하세요.');
    const cards=b.format==='cardnews';
-   if(!plan.title||plan.body?.length!==(cards?6:3))reason('새 대본이 불완전해 기존 내용을 유지했습니다.');
+   if(!plan.title||plan.body?.length!==(cards?6:4))reason('새 대본이 불완전해 기존 내용을 유지했습니다.');
    const values={refTitle:plan.title,refHead:plan.headlines[plan.recommended].text,
-    refIntro:cards?'':plan.body[0],refBody:cards?plan.body.map((v,i)=>(i+2)+'장 · '+v).join('\n\n'):plan.body[1],
+    refIntro:cards?'':plan.body[0],refProblem:cards?'':plan.body[1],refBody:cards?plan.body.map((v,i)=>(i+2)+'장 · '+v).join('\n\n'):plan.body[3],
     refTransition:cards?'':plan.body[2],refCTA:plan.cta,refPost:plan.caption};
    prior=current?{...current,values:read()}:null;
    current={id:crypto.randomUUID(),plan,brief,values,client:{id:client.id,name:client.name},type:b.type,
@@ -969,7 +977,7 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
  };
  function script(){
   const cards=current.format==='cardnews';
-  return ['【헤드카피】', (cards?'1장 · ':'')+val('refHead'),'【본문】',bodyText(),'【행동문구】',(cards?'8장 · ':'')+val('refCTA')].join('\n\n');
+  return ['【헤드카피】', (cards?'1장 · ':'')+val('refHead'),'【본문】',bodyText(),cards?'【행동문구】':'【CTA】',(cards?'8장 · ':'')+val('refCTA')].join('\n\n');
  }
  $('copyScript').onclick=async()=>{
   try{await navigator.clipboard.writeText(['【제목】',val('refTitle'),script(),'【캡션】',val('refPost')].join('\n\n'));say('refSaved','제목부터 캡션까지 복사했습니다.')}
@@ -977,7 +985,7 @@ export function setupReferences({api,refreshArchive,getClient,legacyBusy}){
  };
  function persist(confirmPair){return run('refSaved','저장 중…',async()=>{
   if(!current||current.confirmed||!confirmPair&&current.saved||getClient()?.id!==current.client.id)reason('거래처와 대본을 확인하세요.');
-  if(!val('refTitle')||!val('refHead')||!val('refBody')||!val('refCTA')||(current.format!=='cardnews'&&(!val('refIntro')||!val('refTransition'))))reason('제목과 대본을 확인하세요.');
+  if(!val('refTitle')||!val('refHead')||!val('refBody')||!val('refCTA')||(current.format!=='cardnews'&&(!val('refIntro')||!val('refProblem')||!val('refTransition'))))reason('제목과 대본을 확인하세요.');
   const {reference,goal,duration,format}=current.brief;
   await api(confirmPair?'script-confirm':'contents',{id:current.id,clientId:current.client.id,type:current.type,stage:'기획',shared:false,
    title:val('refTitle'),hook:val('refHead'),script:script(),caption:val('refPost'),
