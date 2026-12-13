@@ -1,0 +1,18 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SELLUP LABS · 성과 보고서</title><link rel="icon" type="image/png" href="/brand/icon-192.png?v=1"><link rel="apple-touch-icon" href="/brand/icon-192.png?v=1"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#22231e"><link rel="stylesheet" href="/studio.css"></head><body><header><img class="brand-logo" src="/brand/sellup-logo.png?v=1" alt="Sellup Labs · AI Marketing Content Studio" width="600" height="148"><a href="/">← 관리센터</a></header><main><h1 id="title">성과 보고서</h1>
+<p id="intro" hidden>공유된 콘텐츠의 성과를 확인하세요.</p>
+<div id="status" class="error" role="alert"></div>
+<section id="reports" hidden>
+<div class="panel">
+<div class="row">
+<label id="clientFilterLabel">거래처<select id="reportClient"></select></label>
+<label>성과 조회 월<input id="reportMonth" type="month" required></label><button id="loadReport" class="primary">조회</button><button id="printReport">인쇄 · PDF 저장</button></div><p>기간 내 발생한 지표만 집계합니다. 누적 조회수를 월별로 반복 입력하지 마세요. 미입력은 미측정으로 표시합니다.</p>
+<div id="metrics" class="stats"></div><p id="insight"></p>
+<div class="scroll"><table><thead><tr><th>콘텐츠</th><th>플랫폼</th><th>조회</th><th>클릭</th><th>문의</th><th>주문</th><th>출처</th></tr></thead><tbody id="reportRows"></tbody></table></div></div>
+<form id="metricForm" class="panel" hidden><h2>콘텐츠 성과 기록</h2><p>실제 게시 링크가 등록된 영상의 해당 월 실적입니다. 같은 영상·플랫폼·월은 새 합산이 아니라 기존 기록 정정입니다.</p>
+<div class="grid">
+<label class="wide">콘텐츠<select id="metricContent" name="contentId" required></select></label>
+<label>플랫폼<select name="platform"><option>Instagram</option><option>YouTube</option><option>TikTok</option><option>Facebook</option></select></label>
+<label>기간<input name="month" type="month" required></label>
+<label>데이터 출처<select name="source"><option value="manual">직접 확인·입력</option><option value="export">플랫폼 내보내기 자료</option></select></label>
+<label class="check"><input type="checkbox" name="shared">고객에게 이 기록 공유</label>
+<div class="wide grid" id="metricInputs"></div></div><p>광고비·매출은 원화 기준. 클릭·문의·주문·신규 고객은 동일 기간에 확인된 수치만 기록합니다.</p><button class="primary" type="submit">성과 기록 저장</button></form></section></main><script type="module" src="/reports.js"></script></body></html>

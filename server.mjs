@@ -144,7 +144,17 @@ function referenceConnections(){
  return {drive:driveConfig().enabled,youtubeClientId};
 }
 let mediaBusy=false;
-const studioAssets=new Map([['/link-tools.mjs',['public/link-tools.mjs','text/javascript; charset=utf-8']],['/reference.js',['public/reference.js','text/javascript; charset=utf-8']],['/studio-tools',['public/studio-tools.html','text/html; charset=utf-8']],['/studio-tools.js',['public/studio-tools.js','text/javascript; charset=utf-8']]]);
+const studioAssets=new Map([
+ ['/studio-tools',['public/studio-tools.html','text/html; charset=utf-8']],
+ ['/studio-tools.js',['public/studio-tools.js','text/javascript; charset=utf-8']],
+ ['/link-tools.mjs',['public/link-tools.mjs','text/javascript; charset=utf-8']],
+ ['/reference.js',['public/reference.js','text/javascript; charset=utf-8']],
+ ['/studio-common.js',['public/studio-common.js','text/javascript; charset=utf-8']],
+ ['/studio.css',['public/studio.css','text/css; charset=utf-8']],
+ ['/reports',['public/reports.html','text/html; charset=utf-8']],
+ ['/reports.js',['public/reports.js','text/javascript; charset=utf-8']]
+]);
+const plannerOnly=new Set(['/studio-tools','/studio-tools.js','/reference.js','/link-tools.mjs']);
 const pickerAssets=new Map([
  ['/import-tools.mjs',['public/import-tools.mjs','text/javascript; charset=utf-8']],
  ['/youtube-captions',['public/youtube-captions.html','text/html; charset=utf-8']],
@@ -159,19 +169,23 @@ const server=http.createServer(async(req,res)=>{
  try{
   const path=new URL(req.url,'http://localhost').pathname;
   if(serveBrand(req,res,path))return;
-  if(req.method==='GET'&&path==='/studio-tools/'){
-   res.writeHead(302,{Location:'/studio-tools','Cache-Control':'no-store'});res.end();return;
+  if(req.method==='GET'&&(path==='/studio-tools/'||path==='/reports/')){
+   res.writeHead(302,{Location:path.slice(0,-1),'Cache-Control':'no-store'});res.end();return;
   }
   if(req.method==='GET'&&studioAssets.has(path)){
    const user=await db.transaction(async()=>sessionUser(req));
    // A cross-site navigation may arrive without the Strict session cookie.
    // The sign-in page checks it again same-origin. Keep API and asset requests private.
-   if(!user&&path==='/studio-tools'&&req.headers.accept?.includes('text/html')){
-    res.writeHead(302,{Location:'/?next=studio','Cache-Control':'no-store'});res.end();return;
+   if(!user&&(path==='/studio-tools'||path==='/reports')&&req.headers.accept?.includes('text/html')){
+    res.writeHead(302,{Location:path==='/reports'?'/?next=report':'/?next=studio','Cache-Control':'no-store'});res.end();return;
    }
    if(!user)fail(401,'로그인이 필요합니다.');
-   const previewFrames=path==='/studio-tools'&&user.role==='admin'?' frame-src https://www.tiktok.com/player/v1/;':'';
-   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; media-src blob:; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none';"+previewFrames);
+   if(user.role!=='admin'&&path==='/studio-tools'){
+    res.writeHead(302,{Location:'/reports','Cache-Control':'no-store'});res.end();return;
+   }
+   if(plannerOnly.has(path))requireAdmin(user);
+   const previewFrames=path==='/studio-tools'?' frame-src https://www.tiktok.com/player/v1/;':'';
+   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src blob:; img-src 'self' data:; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none';"+previewFrames);
    const [file,type]=studioAssets.get(path);res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'});res.end(readFileSync(resolve(ROOT,file)));return;
   }
   if(req.method==='GET'&&path==='/api/planning-config'){await db.transaction(async()=>requireAdmin(await requireUser(req)));json(res,200,{ai:aiEnabled()});return}

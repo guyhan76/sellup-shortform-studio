@@ -19,7 +19,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   $('watchTikTok').setAttribute('aria-expanded','false');
   say('watchTikTok','틱톡 영상 보기');
  }
- $('reportTab').addEventListener('click',stopPlayer);
+ window.addEventListener('pagehide',stopPlayer);
  window.addEventListener('hashchange',stopPlayer);
  $('watchTikTok').onclick=()=>{
   if($('watchBox').childElementCount)return stopPlayer();
@@ -46,18 +46,20 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    if(n===i+1)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current');
   });
   $('cardOK').checked=$('adaptOK').checked=$('extractOK').checked=false;
-  if(n===2)say('adaptStatus',available?'':'AI를 사용할 수 없습니다. 직접 기획에서 무료 초안을 만들 수 있습니다.');
+  if(n===2)say('adaptStatus',available?'':'AI를 사용할 수 없습니다. ‘대본 직접 입력’에서 주제로 무료 초안을 만들 수 있습니다.');
   if(!busy)panel.scrollIntoView({block:'start'});
  }
- function selectMode(reference){
+ function topicDraft(open){
   if(busy||legacyBusy())return;
-  stopPlayer();toggle('reference',reference);toggle('legacyPlanner',!reference);
-  $('refMode').setAttribute('aria-pressed',String(reference));
-  $('basicMode').setAttribute('aria-pressed',String(!reference));
+  stopPlayer();video.pause();
+  toggle('reference',!open);toggle('topicPlanner',open);
   $('cardOK').checked=$('adaptOK').checked=$('extractOK').checked=false;
+  $('planForm').elements.consent.checked=false;
+  (open?$('backToText'):$('openTopic')).focus({preventScroll:true});
+  $('planner').scrollIntoView({block:'start'});
  }
- $('refMode').onclick=()=>selectMode(true);
- $('basicMode').onclick=()=>selectMode(false);
+ $('openTopic').onclick=()=>topicDraft(true);
+ $('backToText').onclick=()=>topicDraft(false);
  function controls(){
   for(const b of panel.querySelectorAll('button,input,select,textarea'))b.disabled=busy||b.dataset.edge==='1';
   $('cancelImport').disabled=false;
@@ -195,6 +197,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   for(const key of ['signal','refFormat','refChannel','refType','refGoal','refDuration','refStyle'])$(key).selectedIndex=0;
   for(const id of ['choices','observations','refQuality','sourceNotice','refSaved','refReview','refSummary','refLabel','adaptStatus'])say(id,'');
   for(const d of panel.querySelectorAll('details'))d.open=false;
+  toggle('topicPlanner',false);toggle('reference',true);
   current=prior=null;toggle('reviseRow',false);toggle('refRestore',false);
   source('link',true);showStep(1);controls();
  }
@@ -208,8 +211,10 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   for(const k of clear)$(k).value='';
   loadedUrl=loadedPlatform='';stale=false;toggle('publicInfo',false);
   $('textFile').value='';resetTextStatus();
+  say('reelTextTitle',kind==='text'?'대본 내용':'대본 직접 입력 · 수정');
   $('reelText').open=kind==='text';src=kind;updateLink();updateNext();
   for(const b of panel.querySelectorAll('[data-source]'))b.setAttribute('aria-pressed',String(b.dataset.source===kind));
+  toggle('openTopic',kind==='text');
   toggle('fileRow',kind==='file');toggle('linkRow',kind==='cards'||kind==='link');toggle('switchCards',false);
   toggle('reelInput',kind!=='cards');
   for(const id of ['cardInput','slidesRow','scenesRow'])toggle(id,kind==='cards');
@@ -316,7 +321,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
     if(settled)return;
     settled=true;clearInterval(poll);clearTimeout(limit);
     window.removeEventListener('message',receive);window.removeEventListener('pagehide',abort);
-    window.removeEventListener('hashchange',abort);$('reportTab').removeEventListener('click',abort);
+    window.removeEventListener('hashchange',abort);
     try{popup.close()}catch{}
     toggle('cancelImport',false);cancelImport=null;resolve(value);
    }
@@ -332,7 +337,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    const limit=setTimeout(abort,300000);
    cancelImport=abort;toggle('cancelImport',true);
    window.addEventListener('message',receive);window.addEventListener('pagehide',abort);
-   window.addEventListener('hashchange',abort);$('reportTab').addEventListener('click',abort);
+   window.addEventListener('hashchange',abort);
   });
  }
  $('cancelImport').onclick=()=>cancelImport?.();
