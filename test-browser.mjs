@@ -161,9 +161,9 @@ try{
   ok(await page.locator('#reference').isVisible()&&await fits(page),width+' px reference-first studio');
   ok(await page.locator('h1').innerText()==='기획·대본'&&await page.locator('#reports,#tabs,#basicMode,#refMode,#metricForm').count()===0&&!pageRequests.includes('/api/performance-report')&&!pageRequests.includes('/reports.js'),width+' px top shortcut opens only the planner');
   ok(await page.locator('[data-source]').count()===4&&await page.locator('#openTopic').isHidden()&&await page.locator('#reelUrl').isVisible(),width+' px one source row and no redundant mode switch');
-  ok(await page.locator('#reelTextTitle,#reelInput summary').count()===0&&await page.getByText('대본 직접 입력',{exact:true}).count()===1&&
+  ok(await page.locator('#reelTextTitle,#reelInput #reelText').count()===0&&await page.getByText('대본 직접 입력',{exact:true}).count()===1&&
    await page.locator('#spoken').isHidden()&&await page.locator('#textFile').isHidden()&&await page.locator('#refCaption').isHidden()&&await page.locator('#importDrive').isHidden()&&
-   await page.locator('#addCaption').isHidden()&&await page.locator('#question').count()===0&&await page.locator('#signal').isVisible(),width+' px link starts without duplicate editing, caption, Drive or comment question');
+   await page.locator('#loadReel').innerText()==='대본 추출하기'&&await page.locator('#question').count()===0&&await page.locator('#signal').isHidden(),width+' px link starts without duplicate editing, caption, Drive or comment question');
   await page.locator('[data-source=text]').click();
   ok(await page.locator('#spoken').isVisible()&&await page.locator('#textFile').isVisible()&&await page.locator('#action').isVisible()&&await page.locator('#refCaption').isVisible(),width+' px direct script tab opens the editor immediately');
   await page.locator('[data-source=link]').click();
@@ -248,9 +248,12 @@ try{
   ok(await draft.inputValue()==='직접 편집한 원고'&&await fits(aiPage)&&requests.length===3,width+' px restore last draft without another request');
   await aiPage.close();
   const ref=await context.newPage();
-  const fixture={quality:{heads:['타겟 직장인'],points:['공간','휴대'],proof:['손잡이'],selection:'휴대',goal:'저장',issues:['수치 근거 확인']},analysis:{hook:'상황부터 시작',need:'공간',transition:'고민을 보여준 뒤 소개',rhythm:'한 컷씩'},target:'출근하는 사람',headlines:['바쁜 아침','가방이 꽉 찼나요?','손잡이부터 접어 보세요'].map(text=>({text,empathy:4,benefit:5,curiosity:3,reason:'사용 장면'})),recommended:1,body:['가방이 작을 때','손잡이를 접으면 돼요.'],cta:'저장해요.',caption:'접는 방법을 저장해요.',directions:'정면 촬영',review:'손잡이 확인'};
+  const fixture={title:'출근 가방과 컵',quality:{heads:['타겟 직장인'],points:['공간','휴대'],proof:['손잡이'],selection:'휴대',goal:'저장',issues:['수치 근거 확인']},analysis:{hook:'상황부터 시작',need:'공간',transition:'고민을 보여준 뒤 소개',rhythm:'한 컷씩'},target:'출근하는 사람',headlines:['바쁜 아침','가방이 꽉 찼나요?','손잡이부터 접어 보세요'].map(text=>({text,empathy:4,benefit:5,curiosity:3,reason:'사용 장면'})),recommended:1,body:['가방이 작을 때','손잡이를 접으면 돼요.','이 컵은 옆 칸에 넣어요.'],cta:'저장해요.',caption:'접는 방법을 저장해요.',directions:'정면 촬영',review:'손잡이 확인'};
   let sourcePayload,savePayload,reads=0;
   const el=id=>ref.locator('#'+id);
+  const more=async()=>{if(await el('morePanel').isHidden())await el('moreSources').click()};
+  const settings=async()=>{if(await el('refFormat').isHidden())await ref.locator('#briefSettings>summary').click()};
+  const clean=async()=>await ref.locator('#sourcePanel textarea:visible,#sourcePanel .check:visible,#importDrive:visible,#textFile:visible,#signal:visible').count()===0;
   await ref.route('**/api/planning-config',r=>r.fulfill({json:{ai:true}}));
   await ref.route('**/api/reference/plan',r=>{
    sourcePayload=r.request().postDataJSON();
@@ -259,12 +262,13 @@ try{
   await ref.route('**/api/contents',r=>{savePayload=r.request().postDataJSON();return r.fulfill({json:{ok:true}})});
   await ref.goto(base+'/?next=plan');
   await el('planClient').selectOption({label:clientName});
-  await ref.locator('[data-source=cards]').click();
-  await el('refNext').click();
+  ok(await clean()&&await el('extractCards').isDisabled()&&await el('extractCards').isVisible(),width+' px card source only asks for images and blocks empty extraction');
+  await more();await el('manualCards').click();
+  await el('adaptOK').check();await el('adaptScript').click();
+  ok(await el('adaptStatus').isVisible()&&!sourcePayload,width+' px missing card copy blocked');
   ok(await el('sourceNotice').isVisible(),width+' px missing card copy blocked');
   await el('slides').fill('첫 장 예문\n두 번째 장 예문');
-  await el('refCaption').fill('기존 캡션');
-  await el('signal').selectOption('댓글');
+  await settings();await el('refFormat').selectOption('cardnews');await el('signal').selectOption('댓글');
   await el('refNext').click();
   await el('refRoute').fill('가상 경로');
   await el('refTopic').fill('접이식 컵');
@@ -282,26 +286,24 @@ try{
   await ref.reload();
   await ref.locator('[data-source=link]').click();
   await ref.route('**/api/reference/link',r=>r.fulfill({status:422,json:{error:'공개 영상 접근 제한'}}));
-  await el('refNext').click();
-  ok(await el('sourceNotice').isVisible()&&!await el('spoken').isVisible()&&!await el('textFile').isVisible(),width+' px empty link validation does not reintroduce the manual editor');
+  await el('loadReel').click();
+  ok(await el('mediaStatus').isVisible()&&!await el('spoken').isVisible()&&!await el('textFile').isVisible(),width+' px empty link validation does not reintroduce the manual editor');
   await el('reelUrl').fill('https://www.instagram.com/reel/test_clip/');
   await el('loadReel').click();await ref.getByText('공개 영상 접근 제한').waitFor();
-  ok(await el('refCaption').isHidden()&&await el('addCaption').isVisible(),width+' px unavailable caption only offers an optional action');
-  await el('addCaption').click();
-  ok(await el('refCaption').isEditable()&&await el('addCaption').isHidden(),width+' px optional caption can be supplied once');
-  ok(await el('spoken').isVisible()&&!await el('spoken').inputValue(),width+' px inaccessible link offers direct input and no fake transcript');
+  ok(await clean()&&await el('refNext').isHidden()&&!await el('spoken').inputValue(),width+' px denied link shows no forms or fabricated transcript');
+  ok(await el('adaptPanel').isHidden()&&await el('loadReel').isEnabled(),width+' px failed link allows retry without advancing');
   ok(await el('fileRow').isVisible()&&await el('openOriginal').getAttribute('href')==='https://www.instagram.com/reel/test_clip/'&&await fits(ref),width+' px link recovery with inline file picker');
-  ok(await el('reelGuide').isVisible()&&!await el('switchCards').isVisible()&&await el('videoFileLabel').innerText()==='릴스 영상 · 화면 녹화본 선택',width+' px failed Reel offers an inline recording instead of an album');
+  ok(await el('reelGuide').isVisible()&&!await el('switchCards').isVisible()&&await el('videoFileLabel').innerText()==='영상 또는 녹화본 첨부',width+' px failed Reel offers an inline recording instead of an album');
   await ref.route('**/api/reference/link',r=>{
    const input=r.request().postDataJSON();
    assert.ok(input.allowTranscript&&input.url==='https://www.instagram.com/reel/test_clip/');
    return r.fulfill({json:{kind:'transcript',spoken:'공개 자막 첫 줄',caption:'게시물 소개',hasVideo:true}});
   },{times:1});
   await el('loadReel').click();
-  await el('mediaStatus').filter({hasText:'공개 자막을'}).waitFor();
+  await el('refSummary').filter({hasText:'공개 자막을'}).waitFor();
   ok(await el('spoken').inputValue()==='공개 자막 첫 줄'&&await el('importDrive').isHidden()&&await el('refCaption').isVisible()&&await el('refCaption').inputValue()==='게시물 소개'&&
     !await el('voice').isChecked()&&!await el('extractOK').isChecked()&&await el('loadReel').innerText()==='영상도 불러오기'&&await fits(ref),width+' px free IG transcript populates speech separately and disables duplicate voice extraction');
-  await el('spoken').fill('수정한 대사');
+  await el('spoken').fill('수정한 대사');await el('editSource').click();
   await ref.route('**/api/reference/link',r=>{
    assert.equal(r.request().postDataJSON().allowTranscript,false);
    return r.fulfill({status:422,json:{error:'영상 원본 없음'}});
@@ -312,20 +314,32 @@ try{
   await el('reelUrl').fill('https://other.example/reel/test_clip/');
   ok(!await el('openOriginal').isVisible(),width+' px untrusted link never opens');
   await el('reelUrl').fill('https://www.youtube.com/shorts/Ab1_2-34567');
-  await el('spoken').waitFor();
+  ok(await clean()&&await el('loadReel').isVisible(),width+' px Shorts paste does not expose a form');
   await el('reelUrl').fill('');
-  ok(await el('reelText').isHidden()&&await el('textImport').isHidden()&&await el('refCaption').isHidden()&&await el('addCaption').isHidden(),width+' px clearing unused link removes empty transcript fields');
+  ok(await el('reelText').isHidden()&&await el('textImport').isHidden()&&await el('refCaption').isHidden()&&await el('refNext').isHidden(),width+' px clearing unused link removes empty transcript fields');
   await el('reelUrl').fill('https://www.instagram.com/reel/test_clip/?share=test');
   await ref.route('**/api/reference/link',r=>r.fulfill({json:{kind:'caption',caption:'비교하면서 고르기'}}),{times:1});
-  await el('loadReel').click();await ref.getByText('캡션만으로 각색하기').waitFor();
+  await el('loadReel').click();await el('refCaption').waitFor();
   ok(await el('refCaption').inputValue()==='비교하면서 고르기'&&!await el('spoken').inputValue()&&await el('openOriginal').getAttribute('href')==='https://www.instagram.com/reel/test_clip/',width+' px caption fallback distinguished from speech and strips tracking');
-  await el('refNext').click();
-  ok((await el('refSummary').innerText()).includes('릴스 캡션만')&&!await el('adaptOK').isChecked()&&await fits(ref),width+' px caption-only review requires fresh consent');
-  await el('editSource').click();
+  ok((await el('refSummary').innerText()).includes('캡션만')&&!await el('adaptOK').isChecked()&&await fits(ref),width+' px caption-only review requires fresh consent');
+  await ref.locator('#sourceNotes summary').click();
   await el('spoken').fill('참고 대사');await el('subtitle').fill('참고 자막');await el('action').fill('손동작');
-  await el('refNext').click();await el('refTopic').fill('출근용 컵');await el('adaptOK').check();await el('adaptScript').click();
+  await el('refTopic').fill('출근용 컵');await el('adaptOK').check();await el('adaptScript').click();
   await el('refHead').waitFor();
   ok(sourcePayload.reference.action==='손동작'&&sourcePayload.reference.spoken==='참고 대사'&&!sourcePayload.url&&await fits(ref),width+' px reel text and movement survive review');
+  ok(await el('refTitle').inputValue()===fixture.title&&await el('refIntro').inputValue()===fixture.body[0]&&
+    await el('refBody').inputValue()===fixture.body[1]&&await el('refTransition').inputValue()===fixture.body[2]&&await el('refCTA').inputValue()===fixture.cta&&
+    await el('refPost').inputValue()===fixture.caption&&await el('refHead').inputValue()===fixture.headlines[1].text,width+' px distinct title, recommended header, intro, solution, product transition, CTA and caption');
+  await el('refIntro').fill('직접 쓴 인트로');await el('refTitle').fill('수정한 제목');await el('refPost').fill('수정한 캡션');
+  await el('refRevise').click();await el('runRevision').click();
+  ok(!sourcePayload.revision&&await el('revisionStatus').isVisible(),width+' px revision needs fresh consent');
+  await ref.route('**/api/reference/plan',r=>r.fulfill({status:502,json:{error:'다시 쓰기 실패'}}),{times:1});
+  await el('reviseOK').check();await el('runRevision').click();await el('revisionStatus').filter({hasText:'다시 쓰기 실패'}).waitFor();
+  ok(!await el('reviseOK').isChecked()&&await el('refIntro').inputValue()==='직접 쓴 인트로',width+' px failed regeneration preserves edits and clears consent');
+  await el('reviseOK').check();await el('runRevision').click();await el('refRestore').waitFor();
+  ok(sourcePayload.revision.body.includes('직접 쓴 인트로')&&sourcePayload.revision.title==='수정한 제목'&&sourcePayload.revision.caption==='수정한 캡션'&&await fits(ref),width+' px regenerate from edits without a mandatory instruction');
+  await el('refRestore').click();await el('refSave').click();await el('refSaved').filter({hasText:'내부 기획으로 저장'}).waitFor();
+  ok(savePayload.title==='수정한 제목'&&savePayload.caption==='수정한 캡션'&&['직접 쓴 인트로','【문제 해결】',fixture.body[1],'【상품 전환】',fixture.body[2],fixture.cta].every(s=>savePayload.script.includes(s))&&!savePayload.shared,width+' px restored script saved with all sections');
   await ref.reload();
   const youtube='https://www.youtube.com/shorts/Ab1_2-34567';
   const tiktok='https://www.tiktok.com/@sample/video/7123456789012345678';
@@ -337,8 +351,8 @@ try{
   await el('reelUrl').fill(youtube+'?si=dropme');
   ok(await el('platformLabel').innerText()==='유튜브 쇼츠'&&await el('openOriginal').getAttribute('href')===youtube,width+' px identify Shorts without a network call');
   await el('loadReel').click();await el('publicTitle').waitFor();
-  ok(await el('publicTitle').inputValue()==='<b>가상 쇼츠 제목</b>'&&!await el('spoken').inputValue()&&await el('fileRow').isVisible()&&await fits(ref),width+' px title shown as plain text and not a transcript');
-  await el('refNext').click();await el('refTopic').fill('예시 가방');
+  ok(await el('publicTitle').inputValue()==='<b>가상 쇼츠 제목</b>'&&!await el('spoken').inputValue()&&await el('originalTitleRow').isHidden()&&await fits(ref),width+' px title shown as plain text and not a transcript');
+  await el('refTopic').fill('예시 가방');
   ok((await el('refSummary').innerText()).includes('제목만')&&!await el('adaptOK').isChecked(),width+' px title-only scope visible before consent');
   await el('adaptOK').check();await el('adaptScript').click();await el('refHead').waitFor();
   ok(sourcePayload.channel==='youtube'&&sourcePayload.reference.kind==='metadata'&&!sourcePayload.reference.spoken&&!JSON.stringify(sourcePayload).includes('Ab1_2-34567')&&(await el('refLabel').innerText()).includes('영상 미확인'),width+' px metadata-only plan cannot claim video review');
@@ -351,7 +365,7 @@ try{
    return popup;
   };
   await el('reelUrl').fill(youtube+'?si=dropme');
-  await el('importYouTube').waitFor();
+  await more();  await el('importYouTube').waitFor();
   ok(youtubeCalls===0&&await el('youtubePage').getAttribute('href')==='https://www.youtube.com/watch?v=Ab1_2-34567'&&await fits(ref),width+' px optional YouTube path cleans watch URL and never auto-connects');
   const captions=await openImport('importYouTube');
   await captions.locator('#connect:enabled').waitFor();
@@ -373,7 +387,7 @@ try{
   await ref.reload();
   await el('reelUrl').fill(tiktok);
   ok(await el('importDrive').isHidden()&&await el('refCaption').isHidden(),width+' px pasting a link does not request files or a duplicate caption');
-  await el('loadReel').click();await el('importDrive').waitFor();
+  await el('loadReel').click();await el('mediaStatus').filter({hasText:'공개 영상 접근 제한'}).waitFor();await more();await el('importDrive').waitFor();
   ok(await el('importDrive').innerText()==='Drive에서 파일 1개 선택',width+' px single-file Drive fallback labeled explicitly');
   ok(!await el('importYouTube').isVisible()&&!await el('youtubeHelp').isVisible(),width+' px YouTube tools hidden on TikTok links');
   const cancelled=await openImport('importDrive');
@@ -394,14 +408,15 @@ try{
   await ref.route('**/api/reference/link',route=>route.fulfill({json:{kind:'metadata',platform:'tiktok',title:'틱톡 문구',url:tiktok}}),{times:1});
   await el('reelUrl').fill('https://vt.tiktok.com/Z1234567/');
   await el('loadReel').click();await el('publicTitle').waitFor();
-  ok(await el('openOriginal').getAttribute('href')===tiktok&&await el('publicTitle').inputValue()==='틱톡 문구'&&await el('addCaption').isHidden()&&await el('refCaption').isHidden(),width+' px TikTok short share resolves without duplicate post copy');
+  ok(await el('openOriginal').getAttribute('href')===tiktok&&await el('publicTitle').inputValue()==='틱톡 문구'&&await el('publicInfo').isVisible()&&await el('refCaption').isHidden(),width+' px TikTok short share resolves without duplicate post copy');
+  await el('editSource').click();await more();
   const subtitleFile=(name,contents)=>el('textFile').setInputFiles({name,mimeType:'text/plain',buffer:Buffer.from(contents)});
   await subtitleFile('example.srt','1\n00:00:00,000 --> 00:00:01,000\n첫 장면');
   await el('textStatus').filter({hasText:/입력했습니다/}).waitFor();
-  ok(await el('spoken').inputValue()==='첫 장면'&&await el('refNext').innerText()==='원문 확인하고 각색하기'&&await fits(ref),width+' px subtitle import on the same link page');
+  ok(await el('spoken').inputValue()==='첫 장면'&&await el('refNext').innerText()==='원문 다시 보기'&&await fits(ref),width+' px subtitle import on the same link page');
   await subtitleFile('invalid.vtt','not a caption');await el('textStatus').filter({hasText:/문장이 없습니다/}).waitFor();
   ok(await el('spoken').inputValue()==='첫 장면',width+' px invalid subtitles preserve transcript');
-  await el('refNext').click();await el('refChannel').selectOption('instagram');await el('refTopic').fill('예시');await el('adaptOK').check();await el('adaptScript').click();await el('refHead').waitFor();
+  await el('refNext').click();await settings();await el('refChannel').selectOption('instagram');await el('refTopic').fill('예시');await el('adaptOK').check();await el('adaptScript').click();await el('refHead').waitFor();
   ok(sourcePayload.reference.publicTitle==='틱톡 문구'&&sourcePayload.reference.spoken==='첫 장면'&&sourcePayload.channel==='instagram'&&!sourcePayload.reference.url,width+' px source and posting platform are independent');
   await ref.reload();
   await ref.route('**/api/reference/link',r=>r.fulfill({json:{kind:'link',platform:'tiktok',url:tiktok}}),{times:1});
@@ -414,10 +429,10 @@ try{
    assert.equal(r.request().headers().referer,undefined);
    return r.fulfill({contentType:'text/html; charset=utf-8',body:'<meta charset="utf-8"><main>모의 재생 화면</main>'});
   });
-  await el('reelUrl').fill(tiktok);await el('loadReel').click();await el('spoken').waitFor();
-  ok(!await el('publicInfo').isVisible()&&await el('fileRow').isVisible()&&!(await el('refCaption').inputValue())&&await fits(ref),width+' px TikTok without description offers text or video');
-  await el('refNext').click();
-  ok(await el('sourceNotice').isVisible()&&!await el('adaptOK').isVisible(),width+' px link alone is not a transcript');
+  await el('reelUrl').fill(tiktok);await el('loadReel').click();await el('fileRow').waitFor();
+  ok(await clean()&&!await el('publicInfo').isVisible()&&!(await el('refCaption').inputValue())&&await fits(ref),width+' px TikTok without description offers video fallback');
+  ok(await el('refNext').isHidden()&&!await el('adaptOK').isVisible(),width+' px link alone is not a transcript');
+  await more();
   ok(playerVisits===0&&await el('watchTikTok').isVisible(),width+' px player opt-in without automatic third-party request');
   await el('watchTikTok').click();
   const samplePlayer=ref.frameLocator('#watchBox iframe');
@@ -427,7 +442,7 @@ try{
    throw error;
   }
   ok(playerVisits===1&&await fits(ref)&&!await el('spoken').inputValue(),width+' px isolated TikTok viewer leaves transcript empty');
-  await el('spoken').fill('샘플 대사');
+  await subtitleFile('sample.txt','샘플 대사');await el('textStatus').filter({hasText:/입력했습니다/}).waitFor();
   ok(!await el('sourceNotice').isVisible(),width+' px stale source warning cleared on entry');
   await el('reelUrl').fill(youtube);
   ok(await ref.locator('#watchBox iframe').count()===0&&!await el('watchRow').isVisible()&&await el('spoken').inputValue()==='샘플 대사',width+' px link change closes player and preserves typed text');
@@ -452,6 +467,7 @@ try{
   await ref.reload();
   await ref.locator('[data-source=file]').click();
   await el('reelFile').waitFor();
+  ok(await clean()&&await el('extractReel').isDisabled()&&await el('extractReel').innerText()==='대본 추출하기',width+' px file tab begins with just upload and extraction');
   // Local, synthetic WebM with a tone, no microphones or external media.
   const movie=Buffer.from(await ref.evaluate(async()=>{
    const c=document.createElement('canvas');c.width=100;c.height=160;
@@ -472,7 +488,7 @@ try{
   let extracted;
   await ref.route('**/api/reference/extract',r=>{
    reads++;extracted=r.request().postDataJSON();
-   return r.fulfill({json:{spoken:'테스트 음성',subtitle:'예시 자막',action:'장면 전환',warnings:[]}});
+   return r.fulfill({json:{title:'화면 속 제목',caption:'게시물 캡션 원문',spoken:'테스트 음성',subtitle:'예시 자막',action:'장면 전환',warnings:[]}});
   });
   await el('reelFile').setInputFiles({name:'sample.webm',mimeType:'video/webm',buffer:movie});
   await el('extractReel').waitFor({timeout:16000});
@@ -480,8 +496,12 @@ try{
   ok(!reads&&await fits(ref),width+' px real video loads without triggering an AI call');
   await el('extractOK').check();await el('extractReel').click();
   await el('spoken').waitFor({timeout:20000});
-  ok(await el('spoken').isEditable()&&await el('subtitle').isEditable()&&await el('action').isEditable(),width+' px extracted script fields are editable without a disclosure');
+  ok(await el('originalTitle').inputValue()==='화면 속 제목'&&await el('refCaption').inputValue()==='게시물 캡션 원문'&&await el('spoken').isEditable()&&await el('adaptScript').innerText()==='대본 만들기',width+' px extraction shows title, body and caption');
+  await ref.locator('#sourceNotes summary').click();
+  ok(await el('subtitle').isEditable()&&await el('action').isEditable(),width+' px original screen details still editable on request');
   ok(reads===1&&extracted.audio.startsWith('UklG')&&extracted.frames.length>=2&&extracted.frames[0].jpg.startsWith('/9j')&&await el('spoken').inputValue()==='테스트 음성'&&!await el('extractOK').isChecked(),width+' px real WAV and JPEG extraction, mock transcript');
+  await el('adaptOK').check();await el('adaptScript').click();await el('refHead').waitFor();
+  ok(sourcePayload.topic==='레퍼런스와 같은 주제'&&sourcePayload.reference.title==='화면 속 제목'&&sourcePayload.reference.caption==='게시물 캡션 원문'&&sourcePayload.reference.spoken==='테스트 음성',width+' px extracted title and copy can go straight to same-topic generation');
   await ref.reload();
   const reel='https://www.instagram.com/reel/test_clip/';
   const bundle=new FormData();
@@ -493,9 +513,9 @@ try{
    assert.ok(r.request().postDataJSON().includeVideoCaption);
    return r.fulfill({contentType:response.headers.get('content-type'),body:bundledBody});
   },{times:1});
-  await el('reelUrl').fill(reel);await el('loadReel').click();await el('refCaption').waitFor({timeout:16000});
+  await el('reelUrl').fill(reel);await el('loadReel').click();await el('preview').waitFor({timeout:16000});
   ok(await el('preview').isVisible()&&await el('refCaption').inputValue()==='영상에 딸린 공개 캡션'&&
-   await el('importDrive').isHidden()&&await el('addCaption').isHidden()&&!await el('spoken').inputValue()&&reads===1&&await fits(ref),
+   await el('importDrive').isHidden()&&await el('refCaption').isHidden()&&!await el('spoken').inputValue()&&reads===1&&await fits(ref),
    width+' px video and editable public caption received together with no transcription request');
   await el('reelUrl').fill('https://www.instagram.com/reel/other_clip/');
   ok(await el('refCaption').isHidden()&&!await el('refCaption').inputValue()&&await el('preview').isHidden(),width+' px no previous automatic caption on a different link');
@@ -506,13 +526,13 @@ try{
   await el('extractReel').waitFor({timeout:16000});
   ok(await el('preview').isVisible()&&!await el('reelGuide').isVisible()&&await el('reelUrl').inputValue()===reel&&reads===1&&!await el('extractOK').isChecked()&&await fits(ref),width+' px failed link accepts device recording without charge or losing reference');
   await ref.reload();
-  await ref.locator('[data-source=file]').click();
+  await ref.locator('[data-source=file]').click();await more();
   driveFormat='video/webm';driveBody=movie;
   const driveMovie=await openImport('importDrive');
   await driveMovie.locator('#choose').click();
   await el('mediaStatus').filter({hasText:/Drive 영상/}).waitFor({timeout:16000});
   ok(driveReads===2&&await el('preview').isVisible()&&!await el('extractOK').isChecked()&&reads===1,width+' px Drive video decodes locally with no automatic AI request');
-  ok(await el('textFile').isVisible()&&!await el('spoken').isVisible()&&await ref.locator('#reelInput summary').count()===0,width+' px Drive video accepts subtitle files without a manual input menu');
+  ok(await el('textFile').isVisible()&&!await el('spoken').isVisible()&&await ref.locator('#reelText summary').count()===0,width+' px Drive video accepts subtitle files without a manual input menu');
   await subtitleFile('copy.vtt',incoming);await el('textStatus').filter({hasText:/입력했습니다/}).waitFor();
   ok(!await el('voice').isChecked()&&!await el('extractOK').isChecked()&&await el('visual').isChecked()&&await el('spoken').inputValue()==='가상 음성',width+' px importing captions disables duplicate voice transcription');
   driveFormat='text/vtt';driveBody=Buffer.from(incoming.replace('가상 음성','추가 자막'));
@@ -535,20 +555,21 @@ try{
   let cardCalls=0,cardPayload;
   await ref.route('**/api/reference/cards',r=>{
    cardCalls++;cardPayload=r.request().postDataJSON();
-   return r.fulfill({json:{count:2,slides:'1장 · 여행 전 확인\\n2장 · 컵을 접어요',scenes:'2장 · 접이식 컵',caption:cardPayload.captionImage?'게시물 본문':''}});
+   return r.fulfill({json:{title:'여행 전 확인',count:2,slides:'1장 · 여행 전 확인\\n2장 · 컵을 접어요',scenes:'2장 · 접이식 컵',caption:cardPayload.captionImage?'게시물 본문':''}});
   });
   await ref.route('**/api/reference/link',r=>r.fulfill({json:{kind:'cards',photos:images.slice(0,2),caption:'링크의 원문'}}),{times:1});
   await el('reelUrl').fill('https://www.instagram.com/p/example_album/');
   await el('loadReel').click();
   await el('cardStrip').locator('img').last().waitFor();
-  ok(await el('refCaption').inputValue()==='링크의 원문'&&await el('slides').isVisible()&&await el('fileRow').isHidden()&&await fits(ref),width+' px link detects album, populates caption and previews');
+  ok(await el('refCaption').inputValue()==='링크의 원문'&&await el('slides').isHidden()&&await el('fileRow').isHidden()&&await fits(ref),width+' px link detects album, populates caption and previews');
   await el('extractCards').click();
   ok(!cardCalls&&!await el('slides').inputValue(),width+' px link preview never triggers paid analysis');
   await el('cardOK').check();await el('extractCards').click();
-  await el('cardStatus').filter({hasText:'추출 완료'}).waitFor();
+  await el('slides').waitFor();
+  ok(await el('originalTitle').inputValue()==='여행 전 확인'&&await el('refFormat').inputValue()==='shortform',width+' px cards default to short video with original cover title');
   ok(cardCalls===1&&cardPayload.photos.length===2&&!cardPayload.captionImage&&!JSON.stringify(cardPayload).includes('링크의 원문')&&await el('refCaption').inputValue()==='링크의 원문'&&await el('cardScenes').inputValue()==='2장 · 접이식 컵'&&!await el('cardOK').isChecked(),width+' px separate photo descriptions and existing caption retained');
   await el('slides').fill('수정한 문구');
-  await el('refNext').click();
+  await settings();await el('refFormat').selectOption('cardnews');
   await el('refTopic').fill('휴대 컵');await el('adaptOK').check();await el('adaptScript').click();
   await el('refHead').waitFor();
   ok(sourcePayload.reference.slides==='수정한 문구'&&sourcePayload.reference.scenes.includes('접이식 컵')&&sourcePayload.format==='cardnews'&&!JSON.stringify(sourcePayload).includes('/9j')&&await fits(ref),width+' px edit and adapt without original images');
@@ -561,18 +582,19 @@ try{
   const lastPhoto=await el('cardStrip').locator('img').last().getAttribute('src');
   await el('cardOK').check();await ref.getByRole('button',{name:'2장 앞으로'}).click();
   ok(await el('cardStrip').locator('img').first().getAttribute('src')===lastPhoto&&!await el('cardOK').isChecked(),width+' px offline reorder resets consent');
-  await el('captionFile').setInputFiles(photoFile(2));await el('captionPreview').waitFor();
-  await el('cardOK').check();await el('extractCards').click();await el('cardStatus').filter({hasText:'추출 완료'}).waitFor();
+  await more();  await el('captionFile').setInputFiles(photoFile(2));await el('captionPreview').waitFor();
+  await el('cardOK').check();await el('extractCards').click();await el('slides').waitFor();
   ok(cardCalls===2&&cardPayload.photos[0]===lastPhoto.split(',')[1]&&cardPayload.captionImage.startsWith('/9j')&&await el('refCaption').inputValue()==='게시물 본문'&&await fits(ref),width+' px failed link to multi-photo and caption screenshot');
-  await el('slides').fill('꼭 보존할 수기 문구');
+  await el('slides').fill('꼭 보존할 수기 문구');await el('editSource').click();
   await ref.route('**/api/reference/cards',r=>r.fulfill({status:502,json:{error:'일시적 판독 실패'}}),{times:1});
   ref.once('dialog',d=>d.accept());
   await el('cardOK').check();await el('extractCards').click();
   await el('cardStatus').filter({hasText:'일시적 판독 실패'}).waitFor();
   ok(await el('slides').inputValue()==='꼭 보존할 수기 문구'&&await el('refCaption').inputValue()==='게시물 본문'&&!await el('cardOK').isChecked(),width+' px failed analysis preserves user edits');
-  await el('slides').fill('');await el('cardScenes').fill('');
-  await ref.getByText('캡션만으로 각색하기').click();
-  ok((await el('refSummary').innerText()).includes('카드뉴스 캡션만')&&await el('refFormat').inputValue()==='cardnews'&&!await el('adaptOK').isChecked(),width+' px isolated caption keeps card output and requires explicit review');
+  await el('refNext').click();await el('slides').fill('');
+  await ref.locator('#sourceNotes summary').click();await el('cardScenes').fill('');
+  await settings();await el('refFormat').selectOption('cardnews');
+  ok((await el('refSummary').innerText()).includes('캡션만')&&await el('refFormat').inputValue()==='cardnews'&&!await el('adaptOK').isChecked(),width+' px caption-only cards identify missing copy and require explicit review');
   await ref.close();
 
   await back();
