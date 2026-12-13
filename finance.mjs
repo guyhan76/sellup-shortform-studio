@@ -36,7 +36,10 @@ export async function financeAction(db,action,f,u,audit){
   const row=await db.prepare('SELECT payload FROM contracts WHERE id=?').get(f.id),old=row?load(row):null;
   assert(!old||(old.clientId===f.clientId&&old.month===f.month),'기존 계약의 거래처와 계약월은 변경할 수 없습니다.',409);
   const duplicate=await db.prepare('SELECT id FROM contracts WHERE client_id=? AND month=?').get(f.clientId,f.month);assert(!duplicate||duplicate.id===f.id,'이미 해당 월의 계약이 있습니다.',409);
-  const c={id:f.id,clientId:f.clientId,month:f.month,quota:f.quota,amount:f.amount,due:f.due,shared:f.shared,note:text(f.note,2000)};
+  const contractDate=text(f.contractDate??old?.contractDate,10);
+  assert(!contractDate||dateOK(contractDate),'계약일을 확인하세요.');
+  const agreementNo=text(f.agreementNo??old?.agreementNo,80).normalize('NFC');
+  const c={id:f.id,clientId:f.clientId,month:f.month,quota:f.quota,amount:f.amount,due:f.due,shared:f.shared,note:text(f.note,2000),contractDate,agreementNo};
   const ledger=await readRows(db,'payments',f.clientId);assert(summarizeContract(c,ledger,[]).balance>=0,'입금 합계보다 낮은 계약 금액으로 변경할 수 없습니다.',409);
   await db.prepare('INSERT INTO contracts(id,client_id,month,payload,created) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run(c.id,c.clientId,c.month,JSON.stringify(c),Date.now());await audit(u,old?'update_contract':'create_contract',c.id);return c;
  }
