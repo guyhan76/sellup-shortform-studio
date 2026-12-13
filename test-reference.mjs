@@ -14,7 +14,7 @@ const video=()=>new Response(Buffer.from('....ftypisom-media'),{headers:{'Conten
 const html='<meta property="og:video:secure_url" content="https://video.cdninstagram.com/test.mp4?a=1&amp;b=2">';
 let seen=[];
 const media=await fetchReel(link,async(url,opts)=>{
- assert.equal(opts.redirect,'error');assert.equal(opts.credentials,'omit');seen.push(url);return url===link?doc(html):video();
+ assert.equal(opts.redirect,url===link?'manual':'error');assert.equal(opts.credentials,'omit');seen.push(url);return url===link?doc(html):video();
 });
 ok(media.length&&seen[1]==='https://video.cdninstagram.com/test.mp4?a=1&b=2','Public media metadata only');
 const ld='<script type="application/ld+json">'+JSON.stringify({'@type':'VideoObject',contentUrl:'https://s.fbcdn.net/clip.mp4'})+'</script>';
@@ -47,13 +47,75 @@ await assert.rejects(lookup(captionDoc,false),e=>e.status===422);
 ok(true,'Explicit opt-in for caption only with post identity');
 const fromPost=await lookup(player({code:'test_clip',caption:{text:'제목과 캡션'}}));
 ok(fromPost.kind==='caption'&&fromPost.caption==='제목과 캡션'&&!fromPost.spoken,'Text is never a video transcript');
+// Instagram may return an author-qualified canonical path. Validate each hop before fetching.
+const moveTo=location=>new Response(null,{status:302,headers:{location}});
+const canonicalPost='https://www.instagram.com/author/p/test_clip/';
+const hopsIG=[];
+const recovered=await fetchReel(link+'?evlk=drop',async(url,opts)=>{
+ hopsIG.push(url);
+ assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,url===src?'error':'manual');
+ assert.ok(!Object.keys(opts.headers).some(k=>/cookie|authorization/i.test(k)));
+ if(url===link)return moveTo('/author/p/test_clip/?tracking=discard');
+ return url===canonicalPost?doc(player(item)):video();
+});
+assert.deepEqual(hopsIG,[link,canonicalPost,src]);
+ok(Buffer.isBuffer(recovered),'Only follow same-post public Instagram redirects and remove tracking');
+for(const location of [link,'/accounts/login/?next=private','//example.test/p/test_clip/','/p/elsewhere/',
+ 'http://www.instagram.com/p/test_clip/','https://someone@www.instagram.com/p/test_clip/','/challenge/','/author/p/test_clip/extra']){
+ let calls=0;
+ await assert.rejects(fetchReel(link,async()=>{calls++;return moveTo(location)}),
+  e=>e.status===422&&!e.message.includes('private')&&(!location.includes('login')||e.message.includes('로그인')));
+ assert.equal(calls,1);
+}
+ok(true,'No request to login, challenge, other posts, loop or foreign destination');
+let redirectCount=0;
+await assert.rejects(fetchReel(link,async()=>moveTo('/user'+(++redirectCount)+'/p/test_clip/')),e=>e.status===422);
+ok(redirectCount===3,'Public redirects have a strict total request limit');
+for(const [status,notice] of [[403,/거절/],[404,/공개 범위/],[429,/횟수/]]){
+ await assert.rejects(fetchReel(link,async()=>new Response('not for display',{status})),e=>notice.test(e.message)&&!e.message.includes('display'));
+}
+ok(true,'Distinguish refusal, unavailable post and throttling without echoing upstream bodies');
+const track='https://media.cdninstagram.com/a.vtt';
+const withTrack={...item,video_subtitles_uri:track,caption:{text:'광고주 캡션'}};
+const readIG=(post,read)=>fetchReel(link,async(url,opts)=>{
+ if(url===link)return doc(player(post));
+ assert.equal(opts.redirect,'error');assert.equal(opts.credentials,'omit');
+ return read(url);
+},{allowTranscript:true,allowCaption:true});
+const fetchedTracks=[];
+const transcribed=await readIG(withTrack,url=>{
+ fetchedTracks.push(url);
+ return new Response('WEBVTT\n\n00:00.000 --> 00:02.000\n첫마디\n\n00:03.000 --> 00:05.000\n둘째',{headers:{'Content-Type':'text/vtt'}});
+});
+assert.deepEqual(fetchedTracks,[track]);
+assert.deepEqual(transcribed,{kind:'transcript',spoken:'첫마디\n둘째',caption:'광고주 캡션',hasVideo:true});
+ok(true,'Public WebVTT supplies speech separately from a caption, before downloading video');
+let forbiddenTrack=0;
+for(const post of [{...withTrack,owner:{is_private:true}},{...withTrack,code:'someone_else'}])
+ await assert.rejects(readIG(post,()=>{forbiddenTrack++;return video()}),e=>e.status===422);
+const badTrack=await readIG({...withTrack,video_subtitles_uri:'https://other.example/wrong.vtt'},url=>{
+ if(url!==src)forbiddenTrack++;
+ return video();
+});
+ok(forbiddenTrack===0&&Buffer.isBuffer(badTrack),'Never fetch other posts, private tracks or non-CDN subtitle URLs');
+for(const bad of [doc('login'),moveTo('https://example.test'),new Response('WEBVTT\n\ninvalid'),
+ new Response('xxx',{headers:{'Content-Type':'text/vtt','Content-Length':2000000}})]){
+ const result=await readIG(withTrack,url=>url===src?video():bad);
+ assert.ok(Buffer.isBuffer(result));
+}
+ok(true,'Malformed, redirected and oversized subtitles do not break MP4 preview');
+const transcriptLd=url=>doc('<script type="application/ld+json">'+JSON.stringify({'@type':'VideoObject',url,transcript:'대사만'})+'</script>');
+const byId=url=>fetchReel(link,async()=>transcriptLd(url),{allowTranscript:true});
+assert.deepEqual(await byId(canonicalPost),{kind:'transcript',spoken:'대사만',caption:'',hasVideo:false});
+for(const url of [undefined,'https://instagram.com/p/something_else/'])await assert.rejects(byId(url));
+ok(true,'Structured transcript requires matching permalink');
 const gallery='https://www.instagram.com/p/test_album/';
 const pics=['https://pic.cdninstagram.com/a.jpg','https://s.fbcdn.net/b.jpg'];
 const picBytes=n=>Buffer.from([255,216,255,n,255,217]);
 const albums={code:'test_album',caption:{text:'게시물 내용'},carousel_media:pics.map(url=>({image_versions2:{candidates:[{url}]}}))};
 let downloads=[];
 const album=(post,broken=false)=>fetchReel(gallery+'?share=discard',async(url,opts)=>{
- assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,'error');
+ assert.equal(opts.credentials,'omit');assert.equal(opts.redirect,url===gallery?'manual':'error');
  if(url===gallery)return doc(player(post));
  downloads.push(url);
  if(broken&&url===pics[1])return doc('not a photo');
