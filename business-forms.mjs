@@ -95,7 +95,7 @@ export async function businessForms(db,f,user,{getRow,uid,date,audit}){
  if(f.op==='create'){
   check(typeof f.type==='string'&&Object.hasOwn(formTypes,f.type),'서식 종류를 선택하세요.');
   const requestId=uid(f.requestId),retry=rows.find(r=>r.requestId===requestId);
-  if(retry){check(retry.type===f.type&&retry.origin===(f.origin||''),'요청 번호를 확인하세요.',409);return describe(retry,client)}
+  if(retry){check(retry.type===f.type&&(retry.origin||'')===(f.origin||''),'요청 번호를 확인하세요.',409);return describe(retry,client)}
   let seller;
   if(!f.origin){
    const recent=(await all()).flatMap(c=>c.privateForms||[]).filter(row=>row.final).sort((a,b)=>b.changed-a.changed)[0];

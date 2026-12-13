@@ -353,8 +353,11 @@ try{
     await page.evaluate(()=>{window.print=()=>{}});
     await sf('print').click();
     await page.emulateMedia({media:'print'});
+    // Chromium dispatches afterprint in page.pdf(), triggering removal of the print clone.
+    ok(await page.locator('#sf-print').isVisible()&&!await page.locator('#sf-dialog').isVisible()&&!await page.locator('#app').isVisible()&&(await page.locator('#sf-print').innerText()).includes('1,100,000원'),'Forms print sheet omits editing and navigation controls');
     const bytes=await page.pdf({preferCSSPageSize:true,printBackground:true});
-    ok(bytes.length>5000&&await page.locator('#sf-print').isVisible()&&!await page.locator('#sf-dialog').isVisible(),'Forms print sheet omits editing and navigation controls');
+    const pages=(bytes.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length;
+    ok(bytes.length>5000&&pages===1,'Forms A4 PDF contains one page of estimate data ('+pages+' pages, '+bytes.length+' bytes)');
     await page.emulateMedia({media:'screen'});
     await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
    }
