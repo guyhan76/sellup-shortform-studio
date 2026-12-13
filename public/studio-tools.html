@@ -138,7 +138,7 @@ main{max-width:890px}
    <div class="connections">
     <button type="button" id="openTopic" hidden>주제로 초안 만들기</button>
     <button type="button" id="importYouTube" hidden>내 채널 자막 가져오기</button>
-    <button type="button" id="importDrive" hidden>Drive에서 영상·자막 선택</button>
+    <button type="button" id="importDrive" hidden>Drive에서 파일 1개 선택</button>
     <button type="button" id="cancelImport" hidden>가져오기 취소</button>
    </div>
    <div id="fileRow" hidden>
@@ -186,11 +186,9 @@ main{max-width:890px}
   </section>
   <label id="slidesRow" hidden>사진 속 문구<textarea id="slides" rows="7" maxlength="9000" placeholder="첫 장부터 순서대로 입력하세요.&#10;1장 · 표지 문구&#10;2장 · 본문&#10;마지막 장 · 행동문구"></textarea></label>
   <label id="scenesRow" hidden>사진 설명 (선택)<textarea id="cardScenes" maxlength="3500" rows="3" placeholder="사진에서 보이는 사물과 장면을 장별로 정리하세요."></textarea></label>
-  <label>게시물 캡션 (선택)<textarea id="refCaption" maxlength="3000" rows="3" placeholder="게시물 아래에 적힌 글을 붙여넣으세요."></textarea></label>
-  <div class="grid">
-   <label>참고한 이유<select id="signal"><option>조회수</option><option>댓글</option><option>조회수와 댓글</option><option>기타</option></select></label>
-   <label>반복된 질문 (선택)<input id="question" maxlength="400" placeholder="예) 어디서 주문하나요?"></label>
-  </div>
+  <button type="button" id="addCaption" aria-controls="captionRow" hidden>캡션 추가</button>
+  <label id="captionRow" hidden><span id="captionLabel">게시물 캡션 (선택)</span><textarea id="refCaption" maxlength="3000" rows="3" placeholder="게시물 아래에 적힌 글을 붙여넣으세요."></textarea></label>
+  <label>참고한 이유<select id="signal"><option>조회수</option><option>댓글</option><option>조회수와 댓글</option><option>기타</option></select></label>
   <p id="sourceNotice" role="alert" class="error"></p>
   <button class="primary" id="refNext">원문 확인하고 각색하기</button>
  </section>
