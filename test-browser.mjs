@@ -112,6 +112,7 @@ try{
   await page.locator('[data-action="new-client"]').click();
   const email='customer'+width+'@example.test';
   await field('name').fill('예시 '+width);
+  await field('businessNo').fill('111-22-33333');await field('representative').fill('예시 원장');
   await field('industry').fill('병원');await field('businessType').fill('보건업');
   await field('specialty').fill('피부과');await field('clientMemo').fill('내부 영업 기록 '+width);
   await field('email').fill(email);
@@ -210,7 +211,15 @@ try{
    await page.locator('#dlg [data-lg="contract"]').click();
    const ym=new Date(Date.now()+32400000).toISOString().slice(0,7);
    await field('contractDate').fill(ym+'-01');await field('agreementNo').fill('L-'+width);
-   await field('amount').fill(String(width*1000));
+   await page.locator('#bill-mode').selectOption('gross');
+   await page.locator('[data-bill="quantity"]').fill('1');
+   await page.locator('[data-bill="price"]').fill(String(width*1000));
+   await page.locator('#bill-add').click();
+   await page.locator('[data-bill="label"]').last().fill('촬영비');
+   await page.locator('[data-bill="price"]').last().fill('110000');
+   ok((await page.locator('#bill-total').innerText()).includes((width*1000+110000).toLocaleString('ko-KR'))&&await fits(page,'dialog'),width+' px gross line entry totals and fit');
+   await page.locator('[data-drop-item]').last().click();
+   ok((await page.locator('#bill-total').innerText()).includes((width*1000).toLocaleString('ko-KR')),width+' px removing a line recomputes totals');
    await page.locator('#modal-form button[type=submit]').click();
    await page.locator('dialog').waitFor({state:'hidden'});
    await page.locator('#lg-sort').selectOption('billed');
@@ -227,6 +236,67 @@ try{
    await page.reload();
    await page.locator('#lg-search').waitFor();
    ok(await ledgerAccount.isVisible()&&await fits(page),width+' px direct register link reopens saved admin data');
+  }
+  {
+   await nav('finance');
+   const card=page.locator('section.panel').filter({hasText:'예시 '+width});
+   await card.locator('[data-slip=draft]').click();
+   ok(await field('recipient_businessNo').inputValue()==='111-22-33333'&&await field('recipient_representative').inputValue()==='예시 원장',width+' px statement uses selected customer profile');
+   await field('supplier_businessNo').fill('123-45-67890');
+   await field('supplier_representative').fill('예시 대표');
+   await field('supplier_address').fill('공급자 주소 예시');
+   await field('remarks').fill('인쇄 전 검토 <서식>');
+   await page.locator('#modal-form button[type=submit]').click();
+   await page.locator('#sl-confirm').waitFor();
+   ok((await page.locator('.sl-paper').innerText()).includes('미발급')&&await fits(page),width+' px preview fits without leaking outside scroll');
+   await page.locator('#sl-edit').click();
+   ok(await field('remarks').inputValue()==='인쇄 전 검토 <서식>',width+' px preview edit keeps draft values');
+   await page.locator('#modal-form button[type=submit]').click();
+   await page.locator('#sl-confirm').click();
+   await page.locator('#sl-print').waitFor();
+   const paper=await page.locator('.sl-paper').innerText();
+   ok(paper.includes('예시 '+width)&&paper.includes('공급받는 자 보관용')&&paper.includes('인쇄 전 검토 <서식>')&&!paper.includes('내부 영업 기록'),width+' px issued copy includes public notes only');
+   const verifyA4=async(expected=1)=>{
+    await page.emulateMedia({media:'print'});
+    const bytes=await page.pdf({preferCSSPageSize:true,printBackground:true});
+    const pages=(bytes.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length;
+    ok(pages===expected&&bytes.subarray(0,4).toString()==='%PDF'&&!await page.locator('#sl-print').isVisible(),width+' px A4 PDF without controls ('+pages+' pages)');
+    await page.emulateMedia({media:'screen'});
+   };
+   await verifyA4();
+   await page.locator('#sl-copy').selectOption({label:'공급자 보관용'});
+   ok((await page.locator('.sl-paper').innerText()).includes('공급자 보관용'),width+' px supplier copy selection');
+   await page.locator('#sl-back').click();
+   await card.locator('[data-slip=history]').click();
+   await page.locator('#dlg [data-slip=read]').click();
+   await page.locator('#sl-print').waitFor();
+   ok((await page.locator('.sl-paper').innerText())===paper,width+' px issued statement reopens unchanged');
+   await page.locator('#sl-back').click();
+   if(width===1280){
+    await card.locator('[data-action="edit-contract"]').click();
+    for(let line=1;line<=6;line++){
+     await page.locator('#bill-add').click();
+     await page.locator('[data-bill="label"]').last().fill('기획촬영편집'.repeat(8));
+     await page.locator('[data-bill="size"]').last().fill('세로영상'.repeat(5));
+     await page.locator('[data-bill="price"]').last().fill(String(11000*line));
+    }
+    await page.locator('#modal-form button[type=submit]').click();
+    await page.locator('dialog').waitFor({state:'hidden'});
+    ok((await card.innerText()).includes('계약이 발급 후 변경'),width+' px post-issue charge edit flagged');
+    await card.locator('[data-slip=draft]').click();
+    await field('recipient_address').fill('거래처사업장'.repeat(50));
+    await field('remarks').fill('표준서식검증'.repeat(30));
+    await page.locator('#modal-form button[type=submit]').click();
+    await page.locator('#sl-confirm').click();
+    await page.locator('#sl-print').waitFor();
+    ok((await page.locator('.sl-paper').count())===2&&await page.getByText('2 / 2',{exact:true}).isVisible(),'Seven items repeat document number, party details and total on two sheets');
+    await verifyA4(2);
+    await page.locator('#sl-back').click();
+   }
+   await page.locator('[data-slip=blank]').click();
+   ok(!(await page.locator('.sl-paper').innerText()).includes('예시 '+width),width+' px blank form excludes customer data');
+   await verifyA4();
+   await page.locator('#sl-back').click();
   }
   await nav('drive');
   ok(await page.getByText('검수 폴더 · 내부용').first().isVisible()&&await fits(page),width+' px library fits');

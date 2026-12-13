@@ -2,7 +2,7 @@
 const ledgerColumns=[
  ['managementNo','관리번호'],['name','거래처명'],['industry','업종'],['businessType','업태'],['specialty','세부 분야'],
  ['first','최초 계약일'],['contracts','계약 수','건'],['billed','누적 매출액','원'],['paid','실입금','원'],['balance','미수금','원'],
- ['contentCount','전체 콘텐츠','편'],['delivered','납품','편'],['units','계약 편수','편'],['reviews','검수 대기','편'],
+ ['contentCount','전체 콘텐츠','편'],['delivered','납품','편'],['units','계약 편수','편'],['reviews','검수 대기','편'],['supply','공급가액','원'],['vat','부가세','원'],['issued','명세서 발급','건'],
  ['status','상태'],['sales','영업담당자'],['manager','관리담당자'],['contactName','거래처 담당자'],['phone','연락처'],
  ['last','최근 계약일'],['months','월 계약 기록','건'],['files','서류','건'],['memo','기타 정보']
 ];
@@ -23,6 +23,8 @@ const registerFields=(c)=>{
    '<datalist id="'+id+'">'+[...values].map(x=>'<option value="'+e(x)+'"></option>').join('')+'</datalist>';
  };
  return `<div class="section-label span2">거래처 분류 <span class="client-private">${e(c.managementNo||'관리번호 자동 부여')}</span></div>
+ ${field('사업자등록번호','businessNo',c.businessNo,'text','maxlength="12" placeholder="000-00-00000"')}
+ ${field('대표자명','representative',c.representative,'text','maxlength="50"')}
  ${suggest('업종','industry',['병원','변호사','회계','세무','이사','피부관리','제조','유통','음식점','교육','숙박','인테리어','마케팅'])}
  ${suggest('업태','businessType',['보건업','서비스업','전문서비스업','운수업','제조업','도소매업','숙박 및 음식점업','교육서비스업','건설업'])}
  ${suggest('세부 분야','specialty',['피부과','성형외과','치과','피부관리','개인회생','세무기장','포장이사','기업이사'])}
@@ -173,13 +175,14 @@ function ledgerDetail(id){
  <div class="lg-grid">
  ${info('영업담당자',row.sales)}${info('관리담당자',row.manager)}
  ${info('최초 계약일',row.first)}${info('최근 계약일',row.last)}
+ ${info('사업자등록번호',c.businessNo)}${info('대표자명',c.representative)}
  ${info('거래처 담당자',c.contactName)}${info('담당자 연락처',c.contactPhone)}
  ${info('회사 전화번호',c.companyPhone)}${info('카카오톡 ID',c.kakaoId)}
  ${info('고객 이메일',c.email)}${info('세금계산서 이메일',c.taxInvoiceEmail)}</div>
  ${info('회사 주소',c.companyAddress)}${info('기타 정보',c.clientMemo)}${info('관리서류',vals)}
  <details open><summary>전체 월 계약 기록 ${contracts.length}건</summary>
  ${contracts.map(t=>`<div class="lg-item"><b>${e(t.month)} · ${money(t.amount)}</b><p>${e(t.agreementNo||'계약번호 미입력')} · ${e(t.contractDate||'계약일 미입력')} · ${t.quota}편 · 미수 ${money(t.balance)}</p>
- ${button('계약 수정','edit-contract','linkbutton','data-id="'+e(t.id)+'"')}</div>`).join('')||'<p class="lg-info">월 계약을 등록하면 매출과 입금액이 집계됩니다.</p>'}</details>
+ ${button('계약 수정','edit-contract','linkbutton','data-id="'+e(t.id)+'"')} ${slipActions(t)}</div>`).join('')||'<p class="lg-info">월 계약을 등록하면 매출과 입금액이 집계됩니다.</p>'}</details>
  <div class="row"><b>전체 콘텐츠 ${items.length}편</b><button type="button" class="linkbutton" data-lg="contents" data-value="${e(id)}">콘텐츠 보기 →</button></div>
  ${items.slice(0,5).map(x=>`<div class="lg-item">${tag(x.stage)} ${e(x.title)}<p>${e(x.type)} · ${x.deliveredOn?'납품 '+e(x.deliveredOn):x.due?'예정 '+e(x.due):'일정 미정'}</p></div>`).join('')}</div>`);
 }

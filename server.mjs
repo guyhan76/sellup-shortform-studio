@@ -1,3 +1,4 @@
+import {statementAction} from './statements.mjs';
 import {assignLegacyNumbers,registrationFields} from './client-register.mjs';
 import {timeline,teamAt,teamReport,currentMonth,updateTeam} from './account-team.mjs';
 import {clientFiles,fileCounts} from './client-files.mjs';
@@ -314,6 +315,8 @@ async function productionAction(f,u){
 // Bundle first-party scripts before calculating the existing inline CSP hash.
 const asset=name=>readFileSync(resolve(ROOT,'public',name),'utf8');
 const html=Buffer.from(asset('index.html')
+ .replace('/* statement styles */',()=>asset('statement.css'))
+ .replace('/* statement scripts */',()=>asset('statement-math.mjs').replace('export function calculateStatement','function calculateStatement')+'\n'+asset('statement-ui.js'))
  .replace('/* ledger styles */',()=>asset('ledger.css'))
  .replace('/* ledger scripts */',()=>asset('ledger-model.js')+'\n'+asset('ledger-ui.js')));
 const driveConfig=()=>{
@@ -507,6 +510,7 @@ const server=http.createServer(async(req,res)=>{
    return {body:{ok:true},headers};
   }
   requireAdmin(u);
+  if(action==='statements')return {body:await statementAction(db,f,u,{uid,getRow,txt,date,audit}),headers};
   if(action==='team-report')return {body:teamReport(await state(u),f.month),headers};
   if(action==='client-files')return {body:await clientFiles(db,f,u,{getRow,uid,fail,assert,txt,date,audit}),headers};
   if(action==='documents')return {body:await documentAction(db,f,u,{audit,getRow,uid,reviewVersion}),headers};
