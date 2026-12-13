@@ -61,7 +61,7 @@ function draw(){
   });
   b.className='';b.dataset.kind=k;b.setAttribute('aria-pressed',String(kind===k));b.append(node('strong',model.counts[k]+'건'));$('kinds').append(b);
  }
- $('direction').textContent=kind==='business'?'거래처에서 수신':'셀업랩스에서 발송';
+ $('direction').textContent=kind==='business'?'거래처에서 수신':'셀업랩스 작성';
  $('dayLabel').textContent=dayLabel();
  $('local').accept=accepted(kind);
  $('uploadTitle').textContent=kinds[kind]+' 등록';
@@ -180,9 +180,22 @@ function load(src){
   document.head.append(script);
  });
 }
+async function prepareFormCopy(){
+ const args=new URLSearchParams(location.hash.slice(1));
+ if(!args.has('form'))return;
+ const res=await fetch('/api/business-forms',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({op:'word',clientId,id:args.get('form'),version:Number(args.get('version'))})});
+ const file=await res.json();
+ if(!res.ok||!file.final||!Object.hasOwn(kinds,file.type))throw Error(file.error||'확정된 문서만 보관할 수 있습니다.');
+ const bytes=Uint8Array.from(atob(file.bytes),c=>c.charCodeAt(0));
+ kind=file.type;draw();choose([new File([bytes],file.name,{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})]);
+ $('memo').value='서식자료 · '+file.name;
+ say(root?'확정본을 불러왔습니다. 폴더를 확인한 뒤 비공개 저장을 누르세요.':'확정본을 불러왔습니다. 거래처 폴더를 선택한 뒤 비공개 저장을 누르세요.');
+}
 async function init(){
  if(!clientId)throw Error('거래처 목록에서 서류 관리를 열어 주세요.');
  await refresh();
+ await prepareFormCopy();
  const res=await fetch('/api/drive-config');config=await res.json();
  if(!res.ok||!config.enabled)throw Error('관리자 로그인과 Google Drive 설정을 확인하세요.');
  await Promise.all([load('https://accounts.google.com/gsi/client'),load('https://apis.google.com/js/api.js')]);

@@ -182,7 +182,7 @@ try{
   await page.locator('#save-files').click();
   await page.locator('#parent').click();
   await page.locator('#path').filter({hasText:'예시 '+width+' / 관리서류'}).waitFor();
-  ok(await fits(page)&&await page.locator('#kinds button').count()===3,width+' px archive opens with private client folder and three document types');
+  ok(await fits(page)&&await page.locator('#kinds button').count()===4,width+' px archive opens with private client folder and four document types');
   await page.locator('#local').setInputFiles({name:'등록증.pdf',mimeType:'application/pdf',buffer:certificate});
   await page.locator('#memo').fill('비공개 사업자 서류');
   await page.locator('#save').click();
@@ -298,6 +298,77 @@ try{
    await verifyA4();
    await page.locator('#sl-back').click();
   }
+  {
+   const name='예시 '+width;
+   const sf=k=>page.locator('#sf-dialog [data-sf="'+k+'"]');
+   const write=(k,v)=>page.locator('#sf-body [name="'+k+'"]').fill(v);
+   const saved=()=>page.locator('#sf-state').filter({hasText:'자동 저장 완료'}).waitFor();
+   const waitEditor=()=>page.locator('#sf-body').waitFor();
+   const sfClose=async()=>{await sf('close').click();await page.locator('#sf-dialog').waitFor({state:'hidden'})};
+   await nav('clients');
+   await page.locator('.client-card').filter({hasText:name}).locator('[data-forms-for]').click();
+   await page.locator('#sf-library [data-type="proposal"]').click();
+   ok((await field('clientId').locator('option:checked').innerText())===name,width+' px forms start with selected customer');
+   await page.locator('#modal-form button[type=submit]').click();
+   await waitEditor();
+   const myTitle='제안서 제목 '+width;
+   await write('title',myTitle);
+   await write('goal','유효 문의 증가 · <노출> & 상담');
+   await write('scope','영상 '+width+'편');
+   await saved();
+   ok(await fits(page)&&await fits(page,'#sf-dialog')&&await fits(page,'.sf-scroll'),width+' px forms editor fits and autosaves');
+   await sf('checkpoint').click();
+   await page.locator('#sf-state').filter({hasText:'버전 저장 완료'}).waitFor();
+   await write('scope','검토 후 10편');
+   await sfClose();
+   await page.reload();await nav('forms');
+   await page.locator('#sf-search').fill(myTitle);
+   await page.locator('.sf-row').filter({hasText:myTitle}).click();
+   ok(await page.locator('#sf-body [name=scope]').inputValue()==='검토 후 10편',width+' px closing flushes last edits and search reopens correct document');
+   await page.locator('#sf-history').selectOption('1');
+   await sf('restore').waitFor();
+   ok((await page.locator('.sf-paper').innerText()).includes('영상 '+width+'편'),width+' px view archived revision');
+   page.once('dialog',d=>d.accept());await sf('restore').click();await waitEditor();
+   await sf('preview').click();
+   await sf('convert').click();await waitEditor();
+   ok(await page.locator('#sf-body [name=scope]').inputValue()==='영상 '+width+'편',width+' px proposal scope transferred to estimate');
+   await write('validUntil','2099-12-31');
+   await page.locator('#sf-body [data-bill="quantity"]').fill('10');
+   await page.locator('#sf-body [data-bill="price"]').fill('100000');
+   await saved();
+   ok((await page.locator('#sf-body #bill-total').innerText()).includes('1,100,000원')&&await fits(page,'.sf-scroll'),width+' px quotation amount and fit');
+   await sf('preview').click();
+   await sf('finalize').waitFor();
+   page.once('dialog',d=>d.accept());await sf('finalize').click();
+   await sf('revise').waitFor();
+   ok((await page.locator('.sf-paper').innerText()).includes('합계액 1,100,000원')&&await page.locator('#sf-drive').isVisible(),width+' px immutable estimate with download and Drive actions');
+   const download=page.waitForEvent('download');await sf('word').click();
+   ok((await download).suggestedFilename().endsWith('_확정.docx'),width+' px final Word document downloads');
+   if(width===1280){
+    const drivePath=await page.locator('#sf-drive').getAttribute('href');
+    const archivePage=await context.newPage();await archivePage.goto(base+drivePath);
+    await archivePage.locator('#selection').filter({hasText:'.docx'}).waitFor();
+    ok((await archivePage.locator('#uploadTitle').innerText()).includes('견적서')&&await archivePage.locator('#submit').isVisible(),'Drive handoff stages selected estimate privately without uploading');
+    await archivePage.close();
+    await page.evaluate(()=>{window.print=()=>{}});
+    await sf('print').click();
+    await page.emulateMedia({media:'print'});
+    const bytes=await page.pdf({preferCSSPageSize:true,printBackground:true});
+    ok(bytes.length>5000&&await page.locator('#sf-print').isVisible()&&!await page.locator('#sf-dialog').isVisible(),'Forms print sheet omits editing and navigation controls');
+    await page.emulateMedia({media:'screen'});
+    await page.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
+   }
+   await sf('convert').click();await waitEditor();
+   ok(await page.locator('#sf-body [data-bill=price]').inputValue()==='100000',width+' px agreement retains quotation pricing');
+   await write('payment','검수 후 지급');
+   await sfClose();
+   await page.locator('[data-sfilter=type]').selectOption('contract');
+   await page.locator('.sf-row').filter({hasText:name}).click();
+   ok(await page.locator('#sf-body [name=payment]').inputValue()==='검수 후 지급',width+' px saved contract can be reopened and edited');
+   await sfClose();
+   await page.reload();await nav('forms');
+   ok(await fits(page),width+' px forms list fits');
+  }
   await nav('drive');
   ok(await page.getByText('검수 폴더 · 내부용').first().isVisible()&&await fits(page),width+' px library fits');
   await nav('contents');
@@ -307,7 +378,7 @@ try{
   if(width===375){
    for(const w of [320,360,375]){
     await page.setViewportSize({width:w,height:812});
-    ok(await fits(page,'.mobile-nav')&&await page.locator(reportRoute).isVisible()&&await page.locator('.mobile-nav a, .mobile-nav button').evaluateAll(nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1)),w+' px all seven mobile menu items fit');
+    ok(await fits(page,'.mobile-nav')&&await page.locator(reportRoute).isVisible()&&await page.locator('.mobile-nav a, .mobile-nav button').evaluateAll(nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1)),w+' px all eight mobile menu items fit');
    }
   }
   const pageRequests=[];

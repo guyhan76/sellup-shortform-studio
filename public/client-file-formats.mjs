@@ -1,4 +1,4 @@
-export const kinds={business:'사업자등록증',proposal:'제안서',contract:'계약서'};
+export const kinds={business:'사업자등록증',proposal:'제안서',quote:'견적서',contract:'계약서'};
 export const limit=50*1024*1024;
 const imageTypes={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',
  gif:'image/gif',heic:'image/heic',heif:'image/heif',bmp:'image/bmp',tif:'image/tiff',tiff:'image/tiff'};

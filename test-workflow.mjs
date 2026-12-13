@@ -1,7 +1,8 @@
 // Disposable API test. No Google accounts, real customers, SNS or paid providers.
 import assert from 'node:assert/strict';
 import {issueRecovery,validRecovery} from './admin-recovery.mjs';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
+import {inflateRawSync,crc32} from 'node:zlib';
 import {randomBytes} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -380,8 +381,71 @@ try{
   const adminState=await state(admin);
   ok(!JSON.stringify(adminState).includes('certFixture')&&adminState.clients.find(x=>x.id===clientId).fileCounts.contract===2,'Only document counts in dashboard and its export');
  }
+ const forms=(payload,status=200)=>request(admin,'business-forms',{clientId:basic.id,...payload},status).then(x=>x.data);
+ let proofId,proofWord;
+ {
+  let seq=0;
+  const op=(row,op,args={},status=200)=>forms({op,id:row.id,revision:row.revision,requestId:'form'+(++seq),...args},status);
+  await request('','business-forms',{op:'list'},401);
+  for(const op of ['list','create','read','preview','save','restore','word','finalize','archive'])
+   await request(customer,'business-forms',{op,clientId:basic.id},403);
+  await forms({op:'create',type:'unknown',requestId:'no'},400);
+  const seed={op:'create',requestId:'new-p',type:'proposal'};
+  const p=await forms(seed);
+  ok(p.id===(await forms(seed)).id&&p.no.endsWith('P-001')&&p.doc.buyer.name===basic.name,'Form creation idempotent with private client details');
+  await op(p,'read',{clientId:'demo-b'},404);
+  await op(p,'finalize',{},400);
+  const privateText='의뢰 내용 <비공개> & "초안"';
+  const one={session:'session1',doc:{...p.doc,title:'신규 기획 제안서',goal:privateText,scope:'기획과 제작 10편'}};
+  const s1=await op(p,'save',one);
+  const s2=await op(s1,'save',{...one,doc:{...one.doc,schedule:'첫 달 진행'}});
+  ok(!s2.history.length&&s2.revision>s1.revision,'Typing coalesces into one draft, not a version per input');
+  await op(s1,'save',one,409);
+  const s3=await op(s2,'save',{session:'session2',doc:{...s2.doc,title:'변경된 제목'}});
+  ok(s3.history.length===1&&s3.history[0].title===s2.title,'Previous session preserved on reopening');
+  const s4=await op(s3,'checkpoint');
+  const pFinal=await op(s4,'finalize');
+  proofId=pFinal.id;
+  await op(pFinal,'save',one,409);
+  const firstWord=await op(pFinal,'word',{version:pFinal.versions});proofWord=firstWord.bytes;
+  const buf=Buffer.from(proofWord,'base64');
+  const member=buf.indexOf('word/document.xml'),header=member-30;
+  const xml=inflateRawSync(buf.subarray(member+17,member+17+buf.readUInt32LE(header+18)));
+  ok(firstWord.final&&firstWord.name.endsWith('.docx')&&crc32(xml)===buf.readUInt32LE(header+14)&&xml.toString().includes('&lt;비공개&gt; &amp;')&&!xml.toString().includes(registerFixture.clientMemo),'Word package escapes user text and excludes internal client notes');
+  if(process.env.GITHUB_ACTIONS==='true'){
+   const valid=spawnSync('python3',['-c','import sys,io,zipfile,xml.etree.ElementTree as ET; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); assert not z.testzip(); assert "word/document.xml" in z.namelist(); [ET.fromstring(z.read(n)) for n in z.namelist()]'],{input:buf});
+   assert.equal(valid.status,0,String(valid.stderr));
+  }
+  const q=await forms({op:'create',type:'quote',origin:pFinal.id,sourceRevision:pFinal.revision,requestId:'new-q'});
+  ok(q.doc.scope===pFinal.doc.scope&&q.source===pFinal.no&&!q.doc.goal,'Linked quotation copies scope without unrelated fields');
+  const qInput={...q.doc,validUntil:day,pricing:{mode:'net',items:[{label:'제작비',unit:'편',quantity:'10',price:''}]}};
+  const partial=await op(q,'save',{session:'q1',doc:qInput});
+  ok(partial.doc.bill===null,'Incomplete item retained without fabricated zero total');
+  await op(partial,'finalize',{},400);
+  qInput.pricing.items[0].price='100000';
+  const calc=await op(partial,'save',{session:'q1',doc:{...qInput,bill:{amount:1}}});
+  ok(calc.amount===1100000&&calc.doc.bill.vat===100000,'Estimate recalculated server-side');
+  const quote=await op(calc,'finalize');
+  const contract=await forms({op:'create',type:'contract',origin:quote.id,sourceRevision:quote.revision,requestId:'new-c'});
+  ok(contract.amount===quote.amount&&contract.source===quote.no&&contract.type==='contract','Quote converts to draft agreement without adding a sale');
+  const terms=await op(contract,'save',{session:'c1',doc:{...contract.doc,start:day,end:day,payment:'검수 후 정산'}});
+  const cFinal=await op(terms,'finalize');
+  const v=await op(cFinal,'revise');
+  const changed=await op(v,'save',{session:'c2',doc:{...v.doc,payment:'수정된 합의'}});
+  const restored=await op(changed,'restore',{version:1});
+  ok(!restored.final&&restored.doc.payment==='검수 후 정산'&&restored.history.some(h=>h.reason==='복원 전'),'Restoring a previous agreement keeps newer content');
+  const archived=await op(restored,'archive',{archived:true});
+  await op(archived,'save',one,409);
+  const back=await op(archived,'archive',{archived:false});
+  const race=await Promise.all([1,2].map(i=>fetch(base+'/api/business-forms',{method:'POST',headers:{Origin:base,'Content-Type':'application/json',Cookie:admin},body:JSON.stringify({op:'save',requestId:'race'+i,session:'tab'+i,clientId:basic.id,id:back.id,revision:back.revision,doc:{...back.doc,remarks:'tab'+i}})})));
+  ok(race.map(x=>x.status).sort().join(',')==='200,409','Concurrent form edits cannot overwrite each other');
+  const update=(await request(admin,'clients',{...detail,privateForms:[]})).data;
+  const safe=JSON.stringify([await state(customer),await state(b),(await request(admin,'portal-preview',{clientId:basic.id})).data,await state(admin),update]);
+  ok(!safe.includes('privateForms')&&!safe.includes(privateText)&&!safe.includes(proofId)&&(await forms({op:'list'})).items.length===3,'Documents private across profile updates, portal and overview');
+ }
  await request(admin,'access',{clientId:basic.id,active:false});
  await stop();await start();admin=await login(env.ADMIN_EMAIL);
+ ok((await forms({op:'word',id:proofId,version:3})).bytes===proofWord,'Exact finalized Word document survives service restart');
  ok((await profile()).managementNo===stored.managementNo,'Management number survives restart');
  ok((await records()).items.length===4&&(await profile()).team.sales==='영업테스트','Client archive and team survive restart');
  const restored=(await archive()).find(x=>x.id===finalPair.id);
