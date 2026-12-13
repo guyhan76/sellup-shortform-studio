@@ -55,6 +55,17 @@ for(const value of [key,'Free trial','Basic Free','Not Free','Free+',{name:'Pro'
  assert.deepEqual(calls,['/v1/me']);
 }
 ok('Only explicit free tier labels pass and account diagnostics exclude secrets');
+const monthly={...account,plan:'Free (100/mo)'};
+const monthlyResult=await run([response(monthly),response({content:'무료 요금제 대사'})]);
+assert.equal(monthlyResult.spoken,'무료 요금제 대사');
+assert.deepEqual(calls,['/v1/me','/v1/transcript']);
+for(const mismatch of [{maxCredits:101},{maxCredits:'100'},{maxCredits:null},{plan:'Pro (100/mo)'},{plan:'Free (100/mo) trial'},{plan:'Free (200/mo)'}]){
+ await rejected(run([response({...monthly,...mismatch})]),403);
+ assert.deepEqual(calls,['/v1/me']);
+}
+await rejected(run([response({...monthly,usedCredits:99})]),429);
+assert.deepEqual(calls,['/v1/me']);
+ok('The observed Free (100/mo) account requires a matching numeric limit and sufficient balance');
 const result=await run([response(account),response({content:'  실제 대사 예시  ',lang:'ko',private:key})],{...base,client:'customer',caption:'private',token:key});
 assert.deepEqual(result,{kind:'transcript',provider:'supadata',spoken:'실제 대사 예시'});
 assert.deepEqual(calls,['/v1/me','/v1/transcript']);
