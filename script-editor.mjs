@@ -26,33 +26,49 @@ function candidate(copy,reason,i){
 // A conservative, editable consultation script if the returned draft drifts.
 // Never infer a procedure, diagnosis, offer or conversion channel from the reference.
 function consultation(b){
- const topic=b.focus,short=b.duration===15,pair=b.presentation==='2인 대화형';
+ const topic=b.focus,short=b.duration!==30,pair=b.presentation==='2인 대화형';
  const cost=/가격|비용|금액|견적/.test([b.reference.spoken,b.reference.subtitle,b.facts].join(' '));
  const answers=cost?[
-  short?'첫째, 내게 맞는 방법은 뭔가요?':'첫째, 표정을 풀어도 신경 쓰이는 이 선에는 어떤 관리 방법이 있나요?',
-  short?'둘째, 총 얼마인가요?':'둘째, 그 방법은 안내받은 금액에 추가 비용까지 합치면 총 얼마인가요?'
+  short?'첫째, 제게 맞는 방법은요?':'첫째, 제 '+topic+'에는 어떤 관리가 맞고, 왜 그런가요?',
+  short?'둘째, 총 얼마인가요?':'둘째, 안내받은 금액에 추가 비용까지 합치면 총 얼마인가요?'
  ]:[
-  short?'첫째, 웃을 때 어느 쪽이 신경 쓰이나요?':'첫째, 웃을 때 어느 쪽 선이 신경 쓰이는지 거울로 짚어 보세요.',
-  short?'둘째, 표정을 풀어도 같은가요?':'둘째, 표정을 풀었을 때도 그 자리가 신경 쓰이는지 살펴보세요.'
+  short?'첫째, 웃으며 입가를 짚어요.':'첫째, 거울을 보고 웃으며 입가에서 신경 쓰이는 곳을 짚어 보세요.',
+  short?'둘째, 힘을 빼고 비교해요.':'둘째, 표정을 풀었을 때도 같은 부분이 눈에 띄는지 비교하세요.'
  ];
- const hook=cost?'가격만 보고 고르세요?':'웃을 때만 신경 쓰이세요?';
- const intro=short?hook:hook+(cost?' '+topic+'이 고민이라면 이렇게 물어보세요.':' 막상 상담할 땐 어디부터 말해야 할지 막막하죠.');
- const transition=cost?(short?'방법과 비용을 함께 비교하세요.':'그래야 내 고민에 맞는 방법과 실제 드는 비용을 함께 비교할 수 있어요.'):(short?'그 차이를 설명하세요.':'그 차이를 말하면 어떤 순간이 불편한지 구체적으로 전달할 수 있어요.');
- const heads=cost?[topic+'이 고민이라면 상담 때 2가지만 물어보세요',topic+' 관리, 가격부터 보셨다면 이 질문 2개',topic+' 상담 전 방법과 비용을 비교할 질문 2개']:
- [topic+' 상담 전 거울로 확인할 2가지',topic+' 고민, 표정 2개로 설명해 보세요',topic+' 어디가 고민인지 2단계로 짚어보세요'];
- const cta=cost?'어떤 표정에서 '+topic+'이 신경 쓰이는지 알려주시면 관리 방법과 비용을 상담해 드릴게요.':
-  '신경 쓰이는 표정을 알려주고 '+topic+' 관리 방법을 상담해 보세요.';
+ const hook=pair&&cost?'상담 때 뭘 물어볼까?':'웃을 때만 신경 쓰이세요?';
+ const intro=short||!cost?hook:hook+'\n표정을 풀어도 보이세요? 상담에선 이렇게 물어보세요.';
+ const transition=cost?(short?'방법과 비용을 비교하세요.':'그래야 내게 맞는 방법과 실제 드는 비용을 함께 비교할 수 있어요.'):
+  (short?'그 차이를 기억하세요.':'그 차이를 말하면 어느 순간이 고민인지 정확히 설명할 수 있어요.');
+ const heads=cost?[topic+' 고민, 질문 2개로 방법과 비용을 비교하세요',topic+' 상담이 막막하면 이 2가지를 물어보세요',topic+' 관리, 가격 보기 전 던질 질문 2개']:
+  [topic+' 고민, 표정 2개로 설명해 보세요',topic+' 상담 전 거울로 확인할 2가지',topic+' 어디가 고민인지 2단계로 짚어보세요'];
+ const cta=short?topic+' 관리법을 상담해 보세요.':
+  topic+'이 신경 쓰이는 순간을 적어 상담을 신청해 주세요.';
+ const reaction=cost?'그럼 방법과 총액을 같이 물어볼래.':'두 표정부터 보여줘야겠다.';
  return {
-  title:topic+(cost?' 상담에서 관리 방법과 비용을 함께 비교하는 법':' 상담에서 내 고민을 정확히 설명하는 법'),
+  title:topic+(cost?' 상담에서 관리 방법과 비용을 비교하는 법':' 상담에서 내 고민을 정확히 설명하는 법'),
   target:topic+' 관리 상담을 앞둔 분',headlines:heads.map((h,i)=>candidate(h,
-   ['상담에서 바로 쓸 질문으로 시작합니다.','고객이 느끼는 막막함을 짚습니다.','비교할 기준을 먼저 보여줍니다.'][i],i)),
+   ['상담에서 바로 쓸 방법을 제안합니다.','고객이 느끼는 막막함을 짚습니다.','비교할 기준을 먼저 보여줍니다.'][i],i)),
   recommended:0,body:[pair?'[친구] '+hook:intro,answers.map(s=>pair?'[진행자] '+s:s).join('\n'),
-   pair?'[친구] '+(cost?'그럼 방법과 총액을 같이 적어봐야겠다.':'두 표정부터 보여줘야겠다.'):transition],
-  cta,caption:topic+(cost?'이 신경 쓰이는 순간을 설명하고 내게 맞는 관리 방법과 총비용을 함께 물어보세요.':' 상담에서 웃을 때와 무표정일 때의 차이를 설명해 보세요.')+'\n\n'+cta,
+   pair?'[친구] '+reaction:transition],
+  cta,caption:topic+(cost?' 상담을 앞두고 있다면 내게 맞는 관리 방법과 그 이유, 추가 비용을 포함한 총액을 함께 물어보세요.':' 상담에서 웃을 때와 무표정일 때의 차이를 설명해 보세요.')+'\n\n'+cta,
   directions:cost?'거울 속 입가를 짚고 메모장에 관리 방법과 총비용을 두 줄로 적습니다.':'거울 앞에서 웃을 때와 표정을 풀었을 때를 차례로 보여줍니다.',
   analysis:{hook:'원문의 '+topic+' 고민',need:cost?'관리 방법과 비용 비교':'상담 준비',transition:'고민에서 상담으로 연결',rhythm:'질문과 답변'},
   editorial:true,goal:b.goal
  };
+}
+
+// Estimate Korean reading time on the exact spoken copy, including the CTA.
+// Do not truncate a sentence, remove a solution or count stage directions.
+function fitsTake(p,b){
+ if(b.format!=='shortform')return true;
+ const lines=p.body.join('\n').split('\n').map(s=>s.trim()).filter(s=>s&&!/^\[(자막|동작|화면|촬영|편집)\]/.test(s));
+ if(!lines.length)return true;
+ const speech=lines.join('\n').replace(/\[(친구|진행자)\]/g,'');
+ const opening=norm(speech.split(/[?？!！。.\n]/)[0]);
+ const cta=norm(p.cta);
+ if(norm(speech+p.cta).length>Math.floor(b.duration*4.5)||cta.length>({15:17,20:22,30:32})[b.duration])return false;
+ if(b.goal==='상담'&&(/물어볼수있게|상담할지|도와드릴게요/.test(cta)||opening.length>16))return false;
+ return true;
 }
 
 function prepare(raw,b,inspect){
@@ -95,7 +111,9 @@ function prepare(raw,b,inspect){
  if(!options.length)stop();
  const relevant=options.filter(({h})=>has(h.text,subject));
  const candidates=relevant.length?relevant:options;
- const preferred=candidates.find(({i})=>i===p.recommended)||candidates[0];
+ const concise=candidates.filter(({h})=>norm(h.text).length<=22);
+ const ranked=concise.length?concise:candidates;
+ const preferred=ranked.find(({i})=>i===p.recommended)||ranked[0];
  const finalHeads=options.map(({h})=>h);
  const last=p.caption.split('\n').filter(l=>l.trim()&&!l.trim().startsWith('#')).at(-1)||'';
  if(actionIssues(p.cta,b.goal)||unverified(p.cta,b)||unverified(p.caption,b))stop();
@@ -108,7 +126,22 @@ function prepare(raw,b,inspect){
   target:p.target,analysis:p.analysis,cta:p.cta,caption,directions:p.directions,goal:b.goal};
 }
 export function finalizeScript(raw,b,inspect){
- try{return prepare(raw,b,inspect)}
+ try{
+  const compact=raw?.shortTake;
+  const alternative=b.format==='shortform'&&Array.isArray(compact?.solution)&&compact.solution.length===raw.body?.solution?.length;
+  try{
+   const plan=prepare(raw,b,inspect);
+   if(fitsTake(plan,b))return plan;
+  }catch(e){if(e.status!==502||!alternative)throw e}
+  if(!alternative)stop();
+  // Both takes belong to this same response. Never retry the API in the editor.
+  const {cta,...body}=compact;
+  const shorter=prepare({...raw,body,cta},b,inspect);
+  if(b.goal==='상담'&&/도와드릴게요|상담할지|물어볼 수 있게/.test(shorter.caption))
+   shorter.caption=shorter.title+'\n\n'+shorter.cta;
+  if(!fitsTake(shorter,b))stop();
+  return shorter;
+ }
  catch(e){
   if(b.focus&&b.goal==='상담'&&b.format==='shortform'&&!b.route&&!b.revision&&e.status===502)
    return consultation(b);
