@@ -7,6 +7,9 @@ export async function api(path,body){
  });
  const data=await res.json();
  if(!res.ok)throw Error(data.error||'요청 실패');
+ if(['contents','production','script-confirm'].includes(path))try{
+  const channel=new BroadcastChannel('studio-script-sync');channel.postMessage('changed');channel.close();
+ }catch{}
  return data;
 }
 export function node(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}

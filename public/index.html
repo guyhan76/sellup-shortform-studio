@@ -57,6 +57,8 @@
 .client-access b{font-size:13px}.portal-layout .content-card{overflow-wrap:anywhere}
 .journal.customer-share .row{flex-wrap:wrap}.journal.customer-share input[readonly]{font-size:13px}.share-select .checkline input{width:auto}
 @media(max-width:460px){.portal-layout .portal-nav{display:flex;flex-wrap:wrap}.client-access .client-links .tiny{min-height:37px}.share-box{padding:12px}.share-box .cut-actions{gap:5px}.customer-share .row .tiny{padding-inline:10px}}
+.doc-sync{border-radius:12px;background:#f4f7fb;padding:10px 12px}.doc-sync .row{flex-wrap:wrap;gap:8px}.doc-sync small{display:block;color:#56647a;margin-top:6px}
+.form-grid input[readonly],.form-grid textarea[readonly]{background:#f6f7f9;color:#536174}
 </style></head><body><div id="app"></div><dialog id="dlg"></dialog><div id="toast" class="toast" role="status"></div>
 <script>
 'use strict';
@@ -71,7 +73,10 @@ function seed(){return {clients:[{id:'c1',name:'샘플 A · 뷰티',email:'',ins
 const demo=location.protocol==='file:'||location.pathname==='/demo';let data={clients:[],contents:[],events:[],user:null}, page='dashboard',portalId=null,filterClient='',filterStage='',search='',month=new Date(now.getFullYear(),now.getMonth(),1),portalTab='콘텐츠';
 function loadDemo(){try{const s=localStorage.getItem('sellup-shortform-demo-v1');data=s?JSON.parse(s):seed()}catch{data=seed()}}
 function persistDemo(){try{localStorage.setItem('sellup-shortform-demo-v1',JSON.stringify(data))}catch{}}
-async function api(path,method='GET',body){const r=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json'},credentials:'same-origin',...(body===undefined?{}:{body:JSON.stringify(body)})});const j=await r.json();if(!r.ok)throw new Error(j.error||'요청에 실패했습니다.');return j}
+async function api(path,method='GET',body){const r=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json'},credentials:'same-origin',...(body===undefined?{}:{body:JSON.stringify(body)})});const j=await r.json();if(!r.ok)throw new Error(j.error||'요청에 실패했습니다.');if(path==='logout'||['clients','contents','production','review'].includes(path)&&body?.op!=='read')try{
+ const ch=new BroadcastChannel('studio-script-sync');ch.postMessage(path==='logout'?'logout':'changed');ch.close();
+ }catch{}
+ return j}
 function requestedTab(){
  if(demo||location.hash.includes('invite='))return '';
  const next=new URLSearchParams(location.search).get('next');
@@ -112,7 +117,7 @@ function studioNavigation(){
 }
 function navMarkup(mobile=false){return navs.map(([p,i,n])=>`<button class="${mobile?'':'nav-btn'} ${page===p?'active':''}" data-nav="${p}">${icon(i)}<span>${n}</span></button>`).join('')}
 function notice(){return demo?'<div class="notice">체험 모드 · 모든 데이터는 예시입니다. 수정은 현재 브라우저에만 저장되며 실제 고객이나 Drive에는 공유되지 않습니다.</div>':''}
-function render(){if(!data.user){renderAuth();return}if(data.user.role==='client'||portalId){renderPortal();return}const title=navs.find(n=>n[0]===page)?.[2]||'설정';$('#app').innerHTML=`<div class="shell"><aside><div class="brand">${logo()}<p class="small muted">SHORTFORM STUDIO</p></div><div class="nav"><div class="nav-label">WORKSPACE</div>${navMarkup()}${studioNavigation()}</div><div class="side-bottom">${button(icon('settings')+' 운영 설정','settings','nav-btn '+(page==='settings'?'active':''))}${demo?button(icon('logout')+' 예시 초기화','reset','nav-btn'):button(icon('logout')+' 로그아웃','logout','nav-btn')}<span class="small muted">관리센터 · v0.12.0</span></div></aside><main><header class="topbar"><div class="desktop-only muted small">워크스페이스 &nbsp;/&nbsp; <strong style="color:#222">${title}</strong></div><div class="mobile-only">${logo()}</div><div class="top-actions">${!demo?'<a class="secondary tiny" href="/studio-tools">기획·대본</a>':''}${button(icon('eye')+' 고객 미리보기','preview','secondary tiny',data.clients.length?'':'disabled')}<div class="avatar desktop-only" title="관리자">SL</div>${button(icon('settings'),'settings','secondary tiny mobile-only','aria-label="운영 설정"')}</div></header><div class="wrap">${notice()}${page==='dashboard'?dashboard():page==='contents'?contentsView():page==='clients'?clientsView():page==='schedule'?scheduleView():page==='drive'?driveView():page==='finance'?contractsView():settingsView()}</div></main></div><nav class="mobile-nav" aria-label="주요 메뉴">${navMarkup(true)}${demo?'':'<a href="/reports" aria-label="성과 보고서">'+icon('report')+'<span>성과</span></a>'}</nav>`}
+function render(){if(!data.user){renderAuth();return}if(data.user.role==='client'||portalId){renderPortal();return}const title=navs.find(n=>n[0]===page)?.[2]||'설정';$('#app').innerHTML=`<div class="shell"><aside><div class="brand">${logo()}<p class="small muted">SHORTFORM STUDIO</p></div><div class="nav"><div class="nav-label">WORKSPACE</div>${navMarkup()}${studioNavigation()}</div><div class="side-bottom">${button(icon('settings')+' 운영 설정','settings','nav-btn '+(page==='settings'?'active':''))}${demo?button(icon('logout')+' 예시 초기화','reset','nav-btn'):button(icon('logout')+' 로그아웃','logout','nav-btn')}<span class="small muted">관리센터 · v0.13.0</span></div></aside><main><header class="topbar"><div class="desktop-only muted small">워크스페이스 &nbsp;/&nbsp; <strong style="color:#222">${title}</strong></div><div class="mobile-only">${logo()}</div><div class="top-actions">${!demo?'<a class="secondary tiny" href="/studio-tools">기획·대본</a>':''}${button(icon('eye')+' 고객 미리보기','preview','secondary tiny',data.clients.length?'':'disabled')}<div class="avatar desktop-only" title="관리자">SL</div>${button(icon('settings'),'settings','secondary tiny mobile-only','aria-label="운영 설정"')}</div></header><div class="wrap">${notice()}${page==='dashboard'?dashboard():page==='contents'?contentsView():page==='clients'?clientsView():page==='schedule'?scheduleView():page==='drive'?driveView():page==='finance'?contractsView():settingsView()}</div></main></div><nav class="mobile-nav" aria-label="주요 메뉴">${navMarkup(true)}${demo?'':'<a href="/reports" aria-label="성과 보고서">'+icon('report')+'<span>성과</span></a>'}</nav>`}
 function header(title,desc,action='',label=''){return `<div class="pagehead"><div><h1>${title}</h1><p>${desc}</p></div>${action?button(icon('plus')+' '+label,action,'primary'):''}</div>`}
 function table(rows){return rows.length?`<div class="table-wrap mobile-table"><table><thead><tr><th>콘텐츠</th><th>거래처</th><th>진행 상태</th><th>납품일</th><th></th></tr></thead><tbody>${rows.map(c=>`<tr data-id="${e(c.id)}"><td class="title-cell"><button style="text-align:left;padding:0" data-action="edit-content" data-id="${e(c.id)}"><span class="cell-title">${e(c.title)}</span><span class="cell-sub">${e(c.type||'미분류')} · ${c.shared?'고객 공유':'내부 전용'}</span>${progressLine(c)}</button>${!demo?button('제작 이력','production','linkbutton',`data-id="${e(c.id)}"`):''}</td><td>${e(cn(c.clientId))}</td><td>${stageLabel(c)}</td><td>${fmtDate(c.due)}</td><td>${button(icon('chev'),'edit-content','textbutton',`data-id="${e(c.id)}" aria-label="${e(c.title)} 편집"`)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">등록된 콘텐츠가 없습니다.</div>'}
 function upcoming(rows){return rows.length?rows.map(v=>`<div class="event"><div class="datebox"><span>${e(v.date?.slice(5,7)||'')}</span><b>${e(v.date?.slice(8,10)||'–')}</b></div><div class="event-info"><strong>${e(v.title)}</strong><span class="small muted">${e(cn(v.clientId))} · ${e(v.time||'종일')}</span></div>${tag(v.type)}</div>`).join(''):'<div class="empty">예정된 일정이 없습니다.</div>'}
@@ -127,19 +132,30 @@ function folderWarning(c){
  const ids=[c.raw,c.reviewFolder,c.final].filter(x=>x&&validDrive(x,'folder')).map(x=>new URL(x).pathname.split('/').filter(Boolean).pop());
  return new Set(ids).size<ids.length?'같은 폴더가 여러 곳에 연결돼 있습니다. 원본과 완성본을 분리해 주세요.':'';
 }
+function connectDocs(id){
+ return demo?'':`<a class="secondary tiny" href="/drive-sync#client=${encodeURIComponent(id)}" target="_blank" rel="noopener">대본 자동 저장 ↗</a>`;
+}
+function docStatus(book,cid){
+ if(!book.docs?.length)return '';
+ const count=book.docs.filter(x=>x.status==='saved').length;
+ const issue=book.docs.some(x=>!['saved','pending','busy','waiting'].includes(x.status));
+ return `<div class="doc-sync"><div class="row"><b>Drive · ${issue?'확인 필요':count===book.docs.length?'저장 완료':'저장 대기'} ${count}/${book.docs.length}</b>${connectDocs(cid)}</div>
+ <small>연결 창에서 저장 상태와 DOCX 다운로드를 확인하세요.</small></div>`;
+}
 function libraryPanel(c){
  const items=data.contents.filter(x=>x.clientId===c.id&&(x.raw||x.reviewUrl||x.final));
  const folders=[['원본 폴더',c.raw],['검수 폴더 · 내부용',c.reviewFolder],['완성본 폴더',c.final]];
  return `<section class="panel">
  <div class="panel-header"><h2 class="library-title">${e(c.name)}</h2>${button('링크 수정','edit-client','secondary tiny',`data-id="${e(c.id)}"`)}</div>
  <div class="panel-body"><div class="folder-alert">${folderWarning(c)}</div>
+ ${demo?'':`<div class="drive-item"><strong>대본 문서 · 관리자 전용</strong>${connectDocs(c.id)}</div>`}
  ${folders.map(([name,link])=>`<div class="drive-item"><div class="row">${icon('folder')}<strong>${name}</strong></div>${driveLink(link,'열기')}</div>`).join('')}
  ${items.length?`<details><summary>콘텐츠 자료 · ${items.length}건</summary>${items.map(x=>`<div class="drive-item library-asset">
  <strong class="library-title">${e(x.title)}</strong><div class="library-links">${[['내부 원본',x.raw],['검수본',x.reviewUrl],['완성본',x.final]].filter(([,url])=>url).map(([label,url])=>driveLink(url,label)).join('')}</div></div>`).join('')}</details>`:''}
  </div></section>`;
 }
 function driveView(){
- return `${header('자료실','거래처별 폴더와 콘텐츠 파일을 확인하세요.')}<p class="muted">검수 폴더는 관리자 전용입니다. 고객에게는 콘텐츠별 검수 파일만 연결하세요. Drive 권한은 별도로 관리하세요.</p>
+ return `${header('자료실','거래처별 폴더와 콘텐츠 파일을 확인하세요.')}<p class="muted">거래처별로 자동 저장을 연결하세요. 폴더는 비공개로 유지하고 고객에게는 개별 파일만 공유하세요.</p>
  ${data.clients.map(libraryPanel).join('')||'<div class="panel empty">거래처를 먼저 등록해 주세요.</div>'}`;
 }
 function securitySettings(){
@@ -351,8 +367,8 @@ const versionName=(kind,n)=>partName(kind)+(n?' '+(n===1?(kind==='script'?'최�
 const momentLabel=ts=>ts?new Date(ts).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'기존 자료';
 function progressLine(c){
  const p=c.progress;if(!p)return '';
- const info=['script','video'].map(k=>p[k]?.approved?partName(k)+' '+(p[k].n===1?'최초안':(p[k].n-1)+'차')+' 승인':'').filter(Boolean);
- if(p.reviewKind&&c.stage!=='승인 완료')info.push(versionName(p.reviewKind,p.reviewNumber));
+ const info=['script','video'].map(k=>p[k]?.approved?partName(k)+' '+(k==='script'&&p.scriptEdition?p.scriptEdition:p[k].n===1?'최초안':(p[k].n-1)+'차')+' 승인':'').filter(Boolean);
+ if(p.reviewKind&&c.stage!=='승인 완료')info.push(p.reviewKind==='script'&&p.scriptEdition?'대본 '+p.scriptEdition:versionName(p.reviewKind,p.reviewNumber));
  for(const k of ['script','video'])if(!portalId&&p[k+'Draft'])info.push(partName(k)+' 수정 중');
  return info.length?`<span class="cell-sub production-line">${e(info.join(' · '))}</span>`:'';
 }
@@ -389,7 +405,9 @@ async function openProduction(cid,tab='all'){
  const {versions,active,progress,rounds,notes}=book;
  const kindLast=k=>versions.findLast(v=>v.kind===k);
  const byKey=key=>versions.find(v=>v.key===key);
- const label=v=>v?versionName(v.kind,v.n):'';
+ const label=v=>!v?'':v.edition?'대본 '+v.edition+' · '+(v.final?'최종 승인본':v.n===1?'최초 기획안':v.change==='correction'?'관리자 교정':v.first?'수정본':'내부 편집'):versionName(v.kind,v.n);
+ const lastScript=kindLast('script');
+ const canReplace=v=>pending&&v?.kind==='script'&&rounds.at(-1)?.kind==='script'&&rounds.at(-1).key!==v.key;
  const latestSent=k=>rounds.findLast(r=>r.kind===k);
  const pending=book.stage==='고객 검수'&&book.shared;
  const action=(title,op,key='',cls='secondary tiny')=>`<button type="button" class="${cls}" data-work="${op}" data-key="${e(key)}">${e(title)}</button>`;
@@ -411,7 +429,7 @@ async function openProduction(cid,tab='all'){
    ${sent.slice().reverse().map(showReview).join('')}${feedback}
    ${canReview?`<div class="cut-actions">
     ${kind==='video'&&book.shared&&book.stage==='승인 완료'&&isApproved?action('승인 영상 납품','deliver',v.key,'primary tiny'):''}
-    ${latest&&!pending&&!isApproved?action(partName(kind)+' 검수 요청','send',v.key,'primary tiny'):''}
+    ${latest&&(!pending||canReplace(v))&&!isApproved&&!v.final?action(canReplace(v)?'교체 후 재검수':partName(kind)+' 검수 요청','send',v.key,'primary tiny'):''}
     ${!latest?action('이 버전 복원','restore',v.key):''}
     ${pending&&rounds.at(-1)?.key===v.key?action('검수 결과 기록','outcome',v.key,'primary tiny'):''}
     ${action('고객 의견 기록','note',v.key)}
@@ -431,7 +449,8 @@ async function openProduction(cid,tab='all'){
   modal('제작 이력',`<div class="journal">
     <div class="journal-name"><small>${e(cn(c.clientId))}</small><h3>${e(book.title)}</h3></div>
     <div class="cut-overview">${badges}</div>
-    <div class="cut-actions">${action(kindLast('script')?'대본 수정본 만들기':'대본 등록','script')}${action(kindLast('video')?'영상 수정본 등록':'영상 등록','video')}${action('원본 추가','source')}</div>
+    ${docStatus(book,c.clientId)}
+    <div class="cut-actions">${action(lastScript?.sealed?'새 수정본 만들기':lastScript?'대본 수정하기':'대본 등록','script')}${lastScript?.sealed?action('오타 교정','correction'):''}${action(kindLast('video')?'영상 수정본 등록':'영상 등록','video')}${action('원본 추가','source')}</div>
     <div class="cut-filter">${[['all','전체'],['source','원본'],['script','대본'],['video','영상']].map(([k,t])=>action(t,'tab',k,tab===k?'primary tiny':'secondary tiny')).join('')}</div>
     ${more||'<div class="empty">등록된 자료가 없습니다.</div>'}
    </div>`);
@@ -444,24 +463,27 @@ async function openProduction(cid,tab='all'){
   });
  }
  function openAction(op,v){
-  const draft=op==='script'||op==='video';
-  const kind=draft?op:v?.kind;
+  const correction=op==='correction',draft=op==='script'||op==='video'||correction;
+  const kind=correction?'script':draft?op:v?.kind;
   const last=kindLast(kind);
   const info={...identity,token:book.token,op:draft?'draft':op,kind,key:v?.key};
-  const title=op==='outcome'?'검수 결과 기록':op==='deliver'?'승인 영상 납품':op==='source'?'원본 추가':op==='note'?'고객 의견 기록':op==='send'?partName(kind)+' 검수 요청':op==='restore'?'이전 버전 복원':versionName(kind,(last?.n||0)+1);
-  const hint=op==='outcome'?'고객에게 직접 받은 답변만 기록하세요. 전달 경로와 관리자 기록으로 구분됩니다.':op==='deliver'?'고객이 승인한 이 파일을 그대로 완성본으로 공개합니다. 납품일은 한국 날짜로 기록하고 기존 납품일은 유지합니다.':op==='send'?`고객은 이 버전을 열람합니다. 승인과 수정 요청은 별도로 받아 기록하세요. ${book.shared?'':'현재 콘텐츠도 고객에게 공유됩니다.'}`:op==='note'?'관리자에게만 보입니다. 고객 승인으로 처리되지 않습니다.':op==='restore'?'이전 기록을 유지하고 새 내부 수정본으로 복사합니다.':'고객에게 공유되지 않습니다.';
+  if(kind==='script'&&draft)info.change=correction?'correction':last?.sealed?'revision':'edit';
+  const [major,minor]=(last?.edition||'V1.0').slice(1).split('.').map(Number);
+  const target=last?.sealed?(correction?'V'+major+'.'+(minor+1):'V'+(major+1)+'.0'):(last?.edition||'V1.0');
+  const title=draft&&kind==='script'?(correction?'오타 교정':last?.sealed?'새 수정본 만들기':'대본 수정하기')+' · '+target:op==='outcome'?'검수 결과 기록':op==='deliver'?'승인 영상 납품':op==='source'?'원본 추가':op==='note'?'고객 의견 기록':op==='send'?partName(kind)+' 검수 요청':op==='restore'?'이전 버전 복원':versionName(kind,(last?.n||0)+1);
+  const hint=draft&&kind==='script'?(last?.sealed?'전달본과 승인 기록을 보존합니다. 검수 요청 전에는 고객에게 보이지 않습니다.':'같은 버전의 문서를 갱신하고 웹에 이전 내용을 보관합니다.'):op==='outcome'?'고객에게 직접 받은 답변만 기록하세요. 전달 경로와 관리자 기록으로 구분됩니다.':op==='deliver'?'고객이 승인한 이 파일을 그대로 완성본으로 공개합니다. 납품일은 한국 날짜로 기록하고 기존 납품일은 유지합니다.':op==='send'?`고객은 이 버전을 열람합니다. 승인과 수정 요청은 별도로 받아 기록하세요. ${book.shared?'':'현재 콘텐츠도 고객에게 공유됩니다.'}`:op==='note'?'관리자에게만 보입니다. 고객 승인으로 처리되지 않습니다.':op==='restore'?'이전 기록을 유지하고 새 내부 수정본으로 복사합니다.':'고객에게 공유되지 않습니다.';
   const recent=last&&[...rounds.filter(x=>x.key===last.key&&x.feedback),...notes.filter(n=>n.key===last.key)].sort((a,b)=>(b.respondedAt||b.ts)-(a.respondedAt||a.ts))[0];
   const fields=op==='source'?field('레퍼런스 또는 원본 영상 링크','link','','url')+area('레퍼런스 대본','script',''):
-   op==='outcome'?`<label>전달 경로<select name="via">${opts(['카카오톡','전화','이메일','회의','기타'],'카카오톡')}</select></label><label>검수 결과<select required name="decision"><option value="">결과 선택</option><option value="changes">수정 요청</option><option value="approve">승인</option></select></label>`+area('받은 의견','feedback','')+check('해당 버전에 대한 고객 답변을 확인했습니다','confirmed',false):
+   op==='outcome'?`<label>전달 경로<select name="via">${opts(['카카오톡','전화','이메일','회의','기타'],'카카오톡')}</select></label><label>검수 결과<select required name="decision"><option value="">결과 선택</option><option value="changes">수정 요청</option><option value="approve">${kind==='script'?'승인 및 최종 확정':'승인'}</option></select></label>`+area('받은 의견','feedback','')+check('해당 버전에 대한 고객 답변을 확인했습니다','confirmed',false):
    op==='note'?`<label>전달 경로<select name="via">${opts(['카카오톡','전화','이메일','회의','기타'],'카카오톡')}</select></label>`+area('고객 의견','feedback','')+(pending&&rounds.at(-1)?.key===v.key?check('현재 검수를 끝내고 수정 요청으로 전환','request',false):''):
    draft?(recent?`<div class="reviewnote"><b>최근 요청</b><p>${e(recent.feedback)}</p></div>`:'')+
     (kind==='script'?field('제목','title',last?.title||book.title)+field('헤드카피','hook',last?.hook)+area('기획 및 대본','script',last?.script)+area('게시 캡션','caption',last?.caption):
     '<p class="small muted">기존 파일을 덮어쓰면 예전 영상이 바뀝니다. 새 파일을 선택하세요.</p>'+driveField('검수 영상 URL','url','','video'))+
     field('수정 내용 (내부용)','memo','','text','maxlength="1000"'):
     (kind==='script'?scriptText(v):driveLink(v.url,'영상 확인 ↗'))+
-    (op==='deliver'?check('이 영상을 고객 포털에 납품합니다','share',false):op==='send'?check('검수본을 이 거래처에 공유합니다','share',false):'');
+    (op==='deliver'?check('이 영상을 고객 포털에 납품합니다','share',false):op==='send'?check('검수본을 이 거래처에 공유합니다','share',false)+(canReplace(v)?check('이전 대본 검수를 종료하고 새 버전으로 교체합니다','replacePending',false):''):'');
   modal(title,`<div class="journal"><b>${e(cn(c.clientId))} · ${e(label(v)||book.title)}</b><p class="small muted">${e(hint)}</p>${fields}</div>`,async values=>{
-   const payload={...values,...info,share:values.share==='on',request:values.request==='on'};
+   const payload={...values,...info,share:values.share==='on',request:values.request==='on',replacePending:values.replacePending==='on'};
    if(op==='outcome')await api('review','POST',{...identity,via:values.via,decision:values.decision,feedback:values.feedback,confirmed:values.confirmed==='on',reviewVersion:rounds.at(-1).version});
    else await api('production','POST',payload);
    await refresh();
@@ -474,10 +496,12 @@ async function openProduction(cid,tab='all'){
  }
  panel();
 }
-function editContent(cid){if(!data.clients.length){toast('거래처를 먼저 등록하세요.');navigate('clients');return}const c=data.contents.find(x=>x.id===cid)||{id:id(),clientId:filterClient||data.clients[0].id,type:types[0],stage:stages[0],review:'대기'};modal(cid?'콘텐츠 수정':'새 콘텐츠 등록',`${cid&&!demo?'<p class="reviewnote small">공유 중인 내용을 저장하면 고객 화면에 반영됩니다. 비공개 수정본은 목록의 ‘제작 이력’에서 만드세요.</p>':''}<div class="form-grid"><div class="span2">${field('콘텐츠 제목','title',c.title,'text','required maxlength="200"')}</div><label>거래처<select name="clientId" required ${cid?'disabled':''}>${clientOpts(c.clientId)}</select>${cid?`<input type="hidden" name="clientId" value="${e(c.clientId)}">`:''}</label><label>콘텐츠 유형<select name="type">${opts(types,c.type)}</select></label><label>제작 상태<select name="stage">${opts(stages,c.stage)}</select></label>${field('촬영일','shoot',c.shoot,'date')}${field('납품 예정일','due',c.due,'date')}${field('실제 납품일','deliveredOn',c.deliveredOn,'date',`max="${today}" ${c.deliveredOn?'readonly':''}`)}${field('후킹 문구','hook',c.hook)}${area('기획 및 대본','script',c.script)}${area('게시 캡션','caption',c.caption)}<div class="span2">${driveField('내부 원본 URL','raw',c.raw,'any')}</div><div class="span2">${driveField('고객 검수본 URL','reviewUrl',c.reviewUrl,'video')}</div><div class="span2">${driveField('고객 완성본 URL','final',c.final,'video')}</div><div class="span2">${field('게시물 URL','published',c.published,'url')}</div>${area('내부 메모 (고객에게 미공개)','note',c.note)}${shareFields(c)}${c.feedback?`<div class="span2 reviewnote">고객 의견: ${e(c.feedback)}</div>`:''}${c.reviewHistory?.length?`<div class="span2"><h3>검수 이력</h3>${historyMarkup(c)}</div>`:''}</div>`,async f=>{for(const k of ['raw','reviewUrl','final'])if(!validDrive(f[k],k==='raw'?'any':'file'))throw new Error('검수본·완성본은 개별 Google Drive 파일 링크를 입력하세요.');if(f.published&&!safeWeb(f.published))throw new Error('게시물은 HTTPS 링크여야 합니다.');const {reviewHistory,progress,...base}=c;
+function editContent(cid){if(!data.clients.length){toast('거래처를 먼저 등록하세요.');navigate('clients');return}const c=data.contents.find(x=>x.id===cid)||{id:id(),clientId:filterClient||data.clients[0].id,type:types[0],stage:stages[0],review:'대기'};modal(cid?'콘텐츠 수정':'새 콘텐츠 등록',`${cid&&!demo&&c.progress?.scriptSealed?'<p class="reviewnote small">전달한 대본은 잠겨 있습니다. 오타 교정과 새 수정본은 제작 이력에서 저장하세요.</p>':''}<div class="form-grid"><div class="span2">${field('콘텐츠 제목','title',c.title,'text','required maxlength="200"')}</div><label>거래처<select name="clientId" required ${cid?'disabled':''}>${clientOpts(c.clientId)}</select>${cid?`<input type="hidden" name="clientId" value="${e(c.clientId)}">`:''}</label><label>콘텐츠 유형<select name="type">${opts(types,c.type)}</select></label><label>제작 상태<select name="stage">${opts(stages,c.stage)}</select></label>${field('촬영일','shoot',c.shoot,'date')}${field('납품 예정일','due',c.due,'date')}${field('실제 납품일','deliveredOn',c.deliveredOn,'date',`max="${today}" ${c.deliveredOn?'readonly':''}`)}${field('후킹 문구','hook',c.hook)}${area('기획 및 대본','script',c.script)}${area('게시 캡션','caption',c.caption)}<div class="span2">${driveField('내부 원본 URL','raw',c.raw,'any')}</div><div class="span2">${driveField('고객 검수본 URL','reviewUrl',c.reviewUrl,'video')}</div><div class="span2">${driveField('고객 완성본 URL','final',c.final,'video')}</div><div class="span2">${field('게시물 URL','published',c.published,'url')}</div>${area('내부 메모 (고객에게 미공개)','note',c.note)}${shareFields(c)}${c.feedback?`<div class="span2 reviewnote">고객 의견: ${e(c.feedback)}</div>`:''}${c.reviewHistory?.length?`<div class="span2"><h3>검수 이력</h3>${historyMarkup(c)}</div>`:''}</div>`,async f=>{for(const k of ['raw','reviewUrl','final'])if(!validDrive(f[k],k==='raw'?'any':'file'))throw new Error('검수본·완성본은 개별 Google Drive 파일 링크를 입력하세요.');if(f.published&&!safeWeb(f.published))throw new Error('게시물은 HTTPS 링크여야 합니다.');const {reviewHistory,progress,...base}=c;
  const shareParts=Object.keys(permissionLabels).filter(k=>f['allow_'+k]==='on');
  if(f.shared==='on'&&!shareParts.length)throw Error('고객에게 보여 줄 항목을 하나 이상 선택하세요.');
- await save('contents',{...base,...f,shared:f.shared==='on',shareParts:f.shared==='on'?shareParts:[],review:f.stage==='고객 검수'&&c.stage!=='고객 검수'?'대기':c.review})});const form=$('#modal-form');form.elements.shared.onchange=()=>{form.querySelector('.share-options').hidden=!form.elements.shared.checked};}
+ await save('contents',{...base,...f,shared:f.shared==='on',shareParts:f.shared==='on'?shareParts:[],review:f.stage==='고객 검수'&&c.stage!=='고객 검수'?'대기':c.review})});const form=$('#modal-form');
+ if(c.progress?.scriptSealed)for(const k of ['title','hook','script','caption'])form.elements.namedItem(k).readOnly=true;
+ form.elements.shared.onchange=()=>{form.querySelector('.share-options').hidden=!form.elements.shared.checked};}
 function editEvent(eid){if(!data.clients.length){toast('거래처를 먼저 등록하세요.');navigate('clients');return}const v=data.events.find(x=>x.id===eid)||{id:id(),clientId:data.clients[0].id,date:today,type:eventTypes[0]};modal(eid?'일정 수정':'새 일정 등록',`<div class="form-grid"><div class="span2">${field('일정 제목','title',v.title,'text','required maxlength="200"')}</div><label>거래처<select name="clientId" required ${eid?'disabled':''}>${clientOpts(v.clientId)}</select>${eid?`<input type="hidden" name="clientId" value="${e(v.clientId)}">`:''}</label><label>일정 종류<select name="type">${opts(eventTypes,v.type)}</select></label>${field('날짜','date',v.date,'date','required')}${field('시간','time',v.time,'time')}${check('고객에게 일정 공유','shared',v.shared)}</div>`,f=>save('events',{...v,...f,shared:f.shared==='on'}))}
 function historyMarkup(c){return `<div class="stack">${(c.reviewHistory||[]).map(h=>`<div class="reviewnote"><div class="row">${h.kind?'<strong>'+e(versionName(h.kind,h.n))+'</strong>':''}${tag(h.decision==='approve'?'승인':'수정 요청')}<span class="small muted">${e(new Date(h.ts).toLocaleString('ko-KR'))}</span></div>${h.feedback?`<p>${e(h.feedback)}</p>`:''}</div>`).join('')||'<p class="small muted">등록된 검수 이력이 없습니다.</p>'}</div>`}
 async function copy(s){try{await navigator.clipboard.writeText(s);toast('링크를 복사했습니다.')}catch{const input=$('#dlg input[readonly]');if(input){input.focus();input.select();toast('선택된 링크를 복사하세요.')}else toast('복사하지 못했습니다.')}}

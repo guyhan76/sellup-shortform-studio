@@ -20,6 +20,31 @@ function add(b,kind,value,ts,extra={}){
  b.versions.push(v);
  return v.key;
 }
+// n/key identify each immutable internal snapshot. Edition numbers identify
+// documents across saves. Only publication, not an internal save, seals a draft.
+function markShared(b,c){
+ if(!c?.shared||c.shareParts&&!c.shareParts.includes('script'))return;
+ const current=entry(b,b.active.script);
+ if(current)current.sharedOnce=true;
+}
+export function scriptEditions(b){
+ const sent=new Set(b.rounds.map(r=>r.kind==='script'?r.key:r.scriptKey));
+ const approvals=new Set(b.rounds.filter(r=>r.kind==='script'&&r.decision==='approve').map(r=>r.key));
+ let major=1,minor=0,previous;
+ const out=new Map();
+ for(const v of b.versions){
+  if(v.kind!=='script')continue;
+  const start=!!previous?.sealed;
+  if(start){
+   if(v.change==='correction')minor++;
+   else{major++;minor=0}
+  }
+  const edition='V'+major+'.'+minor;
+  previous={edition,sealed:!!v.sharedOnce||sent.has(v.key),final:approvals.has(v.key),first:start||!previous};
+  out.set(v.key,previous);
+ }
+ return out;
+}
 function record(b,c,ts){
  const s=snapshot(c),existing=entry(b,b.active.script);
  if(!hasScript(s))delete b.active.script;
@@ -43,12 +68,12 @@ function markReview(b,c,kind,version,ts){
  b.rounds.push(round);
 }
 function init(c,version){
- if(c?.production)return c.production;
+ if(c?.production){markShared(c.production,c);return c.production}
  const b={active:{},versions:[],rounds:[],notes:[]};
  if(c){
   // Capture only records still available. No guessed earlier rounds or dates.
   if(c.scriptPair)b.active.script=add(b,'script',snapshot(c.scriptPair.planned),c.scriptPair.confirmedAt);
-  record(b,c,null);
+  record(b,c,null);markShared(b,c);
   if(c.shared&&c.stage==='고객 검수'&&b.active[c.reviewUrl?'video':'script'])
    markReview(b,c,c.reviewUrl?'video':'script',version,null);
  }
@@ -82,7 +107,7 @@ export function capture(c,old,f,oldVersion){
    conflict('최초 기획안의 길이를 확인하세요.');
   if(!same(initial,c))b.active.script=add(b,'script',initial,now());
  }
- record(b,c,now());
+ record(b,c,now());markShared(b,c);
  const isOpen=c.shared&&c.stage==='고객 검수';
  if(isOpen){
   const kind=['script','video'].includes(f.reviewKind)?f.reviewKind:
@@ -116,6 +141,11 @@ export function summary(c,admin,version,history){
  }
  const r=byVersion.get(version);
  const result={reviewKind:r?.kind||'',reviewNumber:r?entry(b,r.key)?.n:null};
+ const edition=scriptEditions(b).get(b.active.script);
+ if(edition){
+  result.scriptEdition=edition.edition;
+  if(admin)result.scriptSealed=edition.sealed||!!b.rounds.find(r=>r.kind==='script');
+ }
  for(const kind of ['script','video']){
   const active=entry(b,b.active[kind]);
   if(active)result[kind]={n:active.n,approved:approved(b,kind)};
@@ -160,8 +190,12 @@ export function changeBook(c,f,version,{txt,url,select,assert}){
    const s={title:txt(from.title,200),hook:txt(from.hook,2000),script:txt(from.script,20000),caption:txt(from.caption,10000)};
    assert(s.title&&s.script,'제목과 대본을 입력하세요.');
    if(old&&same(old,s))conflict('이미 같은 내용의 최신 대본이 있습니다.');
+   const previous=old&&scriptEditions(b).get(old.key);
+   if(f.change!==undefined)select(f.change,['correction','revision','edit']);
+   if(f.change==='correction'&&!previous?.sealed)conflict('공유 전 대본은 같은 버전에서 수정하세요.');
+   meta.change=previous?.sealed&&f.change==='correction'?'correction':previous?.sealed?'revision':'edit';
    const key=add(b,kind,s,ts,meta);
-   if(!c.shared&&c.stage==='기획'&&!b.rounds.length){
+   if(!c.shared&&c.stage==='기획'&&!b.rounds.length&&!b.versions.some(x=>x.kind==='script'&&x.sharedOnce)){
     Object.assign(c,s);b.active.script=key;c.reviewVersion=randomUUID();
    }
   }else{
@@ -177,7 +211,14 @@ export function changeBook(c,f,version,{txt,url,select,assert}){
   if(v.kind==='video'&&v.scriptKey!==b.active.script)conflict('대본이 변경됐습니다. 최신 대본에 맞는 영상으로 다시 등록하세요.');
   if(v.kind==='video'&&b.rounds.some(r=>r.kind==='script')&&!approved(b,'script'))
    conflict('대본 검수를 먼저 마쳐 주세요.');
-  if(c.shared&&c.stage==='고객 검수')conflict('지금 검수 중입니다. 고객 의견을 기다리거나 콘텐츠에서 검수를 종료하세요.');
+  if(c.shared&&c.stage==='고객 검수'){
+   const open=b.rounds.at(-1);
+   if(f.replacePending!==true||v.kind!=='script'||!open||open.kind!=='script'||open.key===v.key||open.closedAt||open.decision||open.version!==version)
+    conflict('진행 중인 검수를 먼저 마치거나 교체에 동의해 주세요.');
+   open.closedAt=ts;
+  }
+  if(v.kind==='script'&&b.rounds.some(r=>r.kind==='script'&&r.key===v.key&&r.decision==='approve'))
+   conflict('승인본은 잠겨 있습니다. 새 수정본으로 요청하세요.');
   // A new review must never silently re-publish a past delivery.
   if(c.final&&(c.deliveredOn||['납품 완료','게시 완료'].includes(c.stage))){
    c.final='';delete b.active.final;
@@ -191,7 +232,7 @@ export function changeBook(c,f,version,{txt,url,select,assert}){
   const retainScript=c.shared&&(!c.shareParts||c.shareParts.includes('script'));
   c.shareParts=v.kind==='script'?['script']:retainScript?['script','video']:['video'];
   c.review='대기';c.feedback='';c.shared=true;c.stage='고객 검수';
-  markReview(b,c,v.kind,c.reviewVersion,ts);
+  markShared(b,c);markReview(b,c,v.kind,c.reviewVersion,ts);
  }
  b.token=randomUUID();
  c.production=b;

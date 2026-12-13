@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>대본 자동 저장 · Sellup Labs</title><link rel="icon" href="/brand/icon-192.png">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#191c21;font:14px/1.55 -apple-system,BlinkMacSystemFont,"Noto Sans KR","Segoe UI",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+main{max-width:700px;padding:24px 18px;margin:auto}header,.actions,.row,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header,.row{justify-content:space-between}
+img{width:136px;height:auto}h1{font-size:24px;letter-spacing:-.6px;margin:0 0 6px}h2{font-size:16px;margin:18px 0 10px}p{margin:6px 0;color:#596574}
+section,article{padding:18px;border-radius:14px;background:white;border:1px solid #e1e5eb;margin-top:14px}
+article{margin-top:8px;padding:14px 16px}button,a{font:inherit;font-size:13px;font-weight:650;color:inherit;display:inline-flex;align-items:center;justify-content:center;padding:8px 12px;border:1px solid #dbe0e7;cursor:pointer;border-radius:9px;background:white;text-decoration:none}
+button[hidden],a[hidden]{display:none}button:disabled{opacity:.5;cursor:default}button:hover,a:hover{border-color:#62758d}.primary{color:white;background:#191c21;border-color:#191c21}
+small{font-size:12px;color:#526177}nav,.actions{margin-top:12px}#status{padding:11px 13px;background:#edf3fc;color:#254976;border-radius:8px;margin:13px 0}.issue,#status.issue{background:#fff4dc;color:#86520c}
+.tag{color:#526177;background:#eef1f5;font-size:12px;font-weight:650;border-radius:6px;padding:3px 7px}.ok{color:#116858;background:#e2f6ef}
+article p{font-size:13px;padding:6px 8px;border-radius:7px}article small{display:block;margin-top:5px}strong{display:block}
+</style></head><body><main>
+<header><img src="/brand/sellup-logo.png" alt="Sellup Labs"><button id="close">닫기</button></header>
+<section><h1 id="client">대본 자동 저장</h1>
+<p>연결하면 이 거래처의 기존 대본과 새로 저장하는 대본을 전용 폴더에 보관합니다. 연결 중에는 이 창을 열어 두세요.</p>
+<nav id="folders"></nav>
+<div id="status" role="status" aria-live="polite">저장 목록을 확인하고 있습니다.</div>
+<div class="actions"><button class="primary" id="connect" disabled>Google 연결 및 자동 저장</button><button id="refresh">목록 새로고침</button></div>
+<p><small>고객에게 자동 공유되지 않습니다. 폴더를 직접 입력했다면 거래처 정보에서 ‘Drive 선택’으로 다시 연결해 주세요.</small></p>
+</section>
+<h2 id="total">대본 문서</h2><div id="items"></div>
+</main><script type="module" src="/drive-sync.js"></script></body></html>
