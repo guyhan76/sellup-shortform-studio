@@ -188,6 +188,8 @@ export function changeBook(c,f,version,{txt,url,select,assert}){
   }else c.reviewUrl=v.url;
   b.active[v.kind]=v.key;
   c.reviewVersion=randomUUID();
+  const retainScript=c.shared&&(!c.shareParts||c.shareParts.includes('script'));
+  c.shareParts=v.kind==='script'?['script']:retainScript?['script','video']:['video'];
   c.review='대기';c.feedback='';c.shared=true;c.stage='고객 검수';
   markReview(b,c,v.kind,c.reviewVersion,ts);
  }

@@ -436,7 +436,7 @@ try{
   noPermission=true;
   const denied=await openImport('importYouTube');
   await denied.locator('#connect').click();await denied.locator('#status').filter({hasText:/편집 권한/}).waitFor();
-  await denied.locator('#cancel').click();
+  const closed=denied.waitForEvent('close');await denied.locator('#cancel').click().catch(err=>{if(!denied.isClosed())throw err});await closed;
   await el('mediaStatus').filter({hasText:/취소/}).waitFor();
   ok(youtubeCalls===3&&await el('spoken').inputValue()==='가상 음성',width+' px permission denial preserves original with no retry');
   await ref.reload();
@@ -786,8 +786,14 @@ try{
   await save(page);
   await nav('clients');
   const clientCard=page.locator('.client-card').filter({hasText:clientName});
+  await clientCard.locator('[data-action="portal"]').click();
+  await page.getByText(/고객 미리보기 ·/).waitFor();
+  ok(!await page.locator('a[href*="/folders/"]').count()&&await fits(page),width+' px customer preview hides all folders');
+  await page.getByRole('button',{name:'관리자 화면'}).click();
   await clientCard.locator('[data-action="invite"]').click();
+  await page.getByRole('button',{name:'초대 링크 만들기'}).click();
   const invite=await page.locator('#modal-form input[readonly]').inputValue();
+  ok(invite.startsWith(base+'/client#invite=')&&await page.getByRole('button',{name:'안내문 함께 복사'}).isVisible()&&await fits(page,'dialog'),width+' px customer invitation and copy are separate from preview');
   await page.locator('.dialog-foot [data-action="close-dialog"]').click();
   const customerContext=await browser.newContext({viewport:{width,height:812}});
   customerContext.setDefaultTimeout(9000);
@@ -803,8 +809,11 @@ try{
   ok(await customer.locator('#planForm').count()===0,width+' px customer planning shortcut stays in portal');
   await customer.getByRole('button',{name:'제작 일정'}).click();
   await customer.getByText('촬영 '+width,{exact:true}).waitFor();
-  await customer.getByRole('button',{name:'자료실'}).click();
-  ok(await customer.locator('a[href*="/folders/private"]').count()===0&&await customer.locator('a[href*="/folders/"]').count()===2,width+' px separate customer sees schedule and only shared folders');
+  await page.reload();await nav('clients');
+  await clientCard.locator('[data-action="invite"]').click();
+  ok(await page.locator('#modal-form input[readonly]').inputValue()===base+'/client',width+' px active client gets stable login instead of a new invitation');
+  await page.locator('.dialog-foot [data-action="close-dialog"]').click();
+  ok(!await customer.getByRole('button',{name:'자료실'}).count()&&!await customer.locator('a[href*="/folders/"]').count()&&!await customer.getByRole('button',{name:'계약 현황'}).count(),width+' px only allowed items, no folders or unshared contract');
   await nav('contents');
   await edit();
   ok(await field('type').inputValue()==='노출형',width+' px chosen draft type persists');
@@ -828,10 +837,14 @@ try{
   await submitWork();
   await dlg.locator('.dialog-foot [data-action=close-dialog]').click();
   await customer.reload();
-  await customer.getByRole('button',{name:'검수하기'}).click();
-  ok((await customer.locator('#dlg').innerText()).includes('대본 1차 수정본')&&!(await customer.locator('body').innerText()).includes('고객 비공개'),width+' px exact script review and internal memo hidden');
-  await customer.locator('[name=decision]').selectOption('approve');
-  await save(customer);
+  await customer.getByRole('button',{name:'기획·대본 보기'}).click();
+  ok((await customer.locator('#dlg').innerText()).includes('수정 후 대본')&&!(await customer.locator('body').innerText()).includes('고객 비공개')&&!await customer.locator('button[type=submit]').count(),width+' px script is read only, memo stays private');
+  const externalReview=async(decision,feedback)=>{
+   await historyButton.click();await work('outcome').click();
+   await field('decision').selectOption(decision);await field('feedback').fill(feedback);await field('confirmed').check();await submitWork();
+   await dlg.locator('.dialog-foot [data-action=close-dialog]').click();
+  };
+  await externalReview('approve','대본 승인합니다');
   await page.reload();await nav('contents');
   await historyButton.click();
   await work('video').click();
@@ -844,24 +857,24 @@ try{
    await field('stage').selectOption({label:'고객 검수'});
    await field('reviewUrl').fill('https://drive.google.com/file/d/clip'+round+'/view');
    await field('note').fill('internal only');
-   await field('shared').check();
+   await field('shared').check();await field('allow_video').check();
    await save(page);
    await customer.reload();
-   await customer.getByRole('button',{name:'검수하기'}).click();
-   await customer.locator('[name=decision]').selectOption(round===1?'changes':'approve');
-   await customer.locator('[name=feedback]').fill(round===1?'첫 화면 수정':'승인합니다');
-   await save(customer);
+   await customer.getByRole('link',{name:/검수 영상/}).waitFor();
+   ok(!await customer.getByRole('button',{name:'검수하기'}).count(),width+' px no review write actions for customer');
+   await externalReview(round===1?'changes':'approve',round===1?'첫 화면 수정':'승인합니다');
+
    await page.reload();await nav('contents');
    await page.locator('tr').filter({hasText:title}).getByText(round===1?'수정 요청':'승인 완료',{exact:true}).waitFor();
   }
-  ok(await customer.getByRole('button',{name:'검수 이력'}).isVisible(),width+' px change request and reapproval on separate sessions');
+  ok(!await customer.getByRole('button',{name:'검수 이력'}).count()&&!(await customer.locator('body').innerText()).includes('첫 화면 수정'),width+' px private review notes hidden');
   await historyButton.click();
   await work('deliver').click();
   ok((await dlg.locator('a').getAttribute('href')).includes('/clip2/'),width+' px delivery offers only the approved cut');
   await dlg.locator('.dialog-foot [data-action=close-dialog]').click();
   await edit();
   await field('stage').selectOption({label:'납품 완료'});
-  await field('final').fill('https://drive.google.com/file/d/final'+width+'/view');
+  await field('final').fill('https://drive.google.com/file/d/final'+width+'/view');await field('allow_final').check();
   await field('deliveredOn').fill(date);
   await field('published').fill('https://example.test/post');
   await save(page);
@@ -879,7 +892,7 @@ try{
   await page.locator('#metricForm [name=shared]').check();
   await page.locator('#metricForm button[type=submit]').click();
   await page.getByText('성과 기록을 저장했습니다.').waitFor();
-  await customer.getByRole('link',{name:'성과 보고서'}).click();
+  await customer.reload();await customer.getByRole('link',{name:'성과 보고서'}).click();
   await customer.locator('#reportRows').getByText(title,{exact:true}).waitFor();
   ok(await customer.locator('#reportRows tr').count()===1&&await customer.locator('#metricForm').isHidden(),width+' px delivered file and own read-only report');
   ok(customer.url()===base+'/reports'&&await customer.locator('h1').innerText()==='월간 성과 보고서'&&await customer.locator('#planForm,#reference,#metricForm').count()===0,width+' px customer report has no editing UI or script maker');

@@ -78,11 +78,12 @@ try{
  assert.equal((await call(a,'contents',item,ac)).status,200);assert.equal((await call(b,'contents',{...item,id:'sample-b',clientId:'b'},ac)).status,200);
  const st=(await call(b,'state',undefined,cc)).body;
  ok(st.contents.length===1&&st.contents[0].id==='sample-a'&&!('note' in st.contents[0]),'Customer isolation across instances');
- const review={id:'sample-a',reviewVersion:st.contents[0].reviewVersion,decision:'approve'};
- const decisions=await Promise.all([call(a,'review',review,cc),call(b,'review',review,cc)]);
+ const review={id:'sample-a',clientId:'a',feedback:'Approved',confirmed:true,via:'전화',reviewVersion:(await call(b,'state',undefined,ac)).body.contents.find(c=>c.id==='sample-a').reviewVersion,decision:'approve'};
+ ok((await call(a,'review',review,cc)).status===403,'Client cannot record an approval');
+ const decisions=await Promise.all([call(a,'review',review,ac),call(b,'review',review,ac)]);
  ok(decisions.map(x=>x.status).sort().join(',')==='200,409','Concurrent approval records exactly one decision');
  await stop(a.proc);await stop(b.proc);a=await start(4195);
- const persisted=(await call(a,'state',undefined,cc)).body;
+ const persisted=(await call(a,'state',undefined,ac)).body;persisted.contents=persisted.contents.filter(c=>c.id==='sample-a');
  ok(persisted.contents[0].stage==='승인 완료'&&persisted.contents[0].reviewHistory.length===1&&typeof persisted.contents[0].reviewHistory[0].ts==='number','Content and review survive server restart');
  // Force an audit failure and ensure record creation is rolled back (no false success).
  await root.unsafe("ALTER TABLE studio_private.audit ADD CONSTRAINT ci_failure CHECK (target <> 'rollback-test')");
