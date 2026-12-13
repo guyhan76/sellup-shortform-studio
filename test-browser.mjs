@@ -251,6 +251,13 @@ try{
   const fixture={title:'출근 가방과 컵',quality:{heads:['타겟 직장인'],points:['공간','휴대'],proof:['손잡이'],selection:'휴대',goal:'저장',issues:['수치 근거 확인']},analysis:{hook:'상황부터 시작',need:'공간',transition:'고민을 보여준 뒤 소개',rhythm:'한 컷씩'},target:'출근하는 사람',headlines:['바쁜 아침','가방이 꽉 찼나요?','손잡이부터 접어 보세요'].map(text=>({text,empathy:4,benefit:5,curiosity:3,reason:'사용 장면'})),recommended:1,body:['가방이 작을 때','손잡이를 접으면 돼요.','이 컵은 옆 칸에 넣어요.'],cta:'저장해요.',caption:'접는 방법을 저장해요.',directions:'정면 촬영',review:'손잡이 확인'};
   let sourcePayload,savePayload,reads=0;
   const el=id=>ref.locator('#'+id);
+  const centeredPicker=async id=>ok(await el(id).evaluate(input=>{
+   const box=input.closest('.upload'),button=box.querySelector('.pickFile');
+   const center=node=>{const r=node.getBoundingClientRect();return r.x+r.width/2};
+   return input.type==='file'&&input.clientHeight>=44&&getComputedStyle(box).textAlign==='center'&&
+    getComputedStyle(button).backgroundColor==='rgb(0, 0, 0)'&&button.clientHeight>=44&&
+    Math.abs(center(box)-center(button))<1&&Math.abs(center(box)-center(input))<1;
+  })&&await fits(ref),width+' px centered black upload control '+id);
   const more=async()=>{if(await el('morePanel').isHidden())await el('moreSources').click()};
   const settings=async()=>{if(await el('refFormat').isHidden())await ref.locator('#briefSettings>summary').click()};
   const clean=async()=>await ref.locator('#sourcePanel textarea:visible,#sourcePanel .check:visible,#importDrive:visible,#textFile:visible,#signal:visible').count()===0;
@@ -296,6 +303,7 @@ try{
   ok(await el('fileRow').isVisible()&&await el('openOriginal').getAttribute('href')==='https://www.instagram.com/reel/test_clip/'&&await fits(ref),width+' px link recovery with inline file picker');
   ok(await el('openOriginal').isVisible()&&await el('morePanel').isHidden(),width+' px public original accessible without expanding extra fields');
   ok(await el('reelGuide').isVisible()&&!await el('switchCards').isVisible()&&await el('videoFileLabel').innerText()==='영상 또는 녹화본 첨부',width+' px failed Reel offers an inline recording instead of an album');
+  await centeredPicker('reelFile');
   await ref.route('**/api/reference/link',r=>{
    const input=r.request().postDataJSON();
    assert.ok(input.allowTranscript&&input.url==='https://www.instagram.com/reel/test_clip/');
@@ -413,6 +421,7 @@ try{
   await el('loadReel').click();await el('publicTitle').waitFor();
   ok(await el('openOriginal').getAttribute('href')===tiktok&&await el('publicTitle').inputValue()==='틱톡 문구'&&await el('publicInfo').isVisible()&&await el('refCaption').isHidden(),width+' px TikTok short share resolves without duplicate post copy');
   await el('editSource').click();await more();
+  await centeredPicker('textFile');
   const subtitleFile=(name,contents)=>el('textFile').setInputFiles({name,mimeType:'text/plain',buffer:Buffer.from(contents)});
   await subtitleFile('example.srt','1\n00:00:00,000 --> 00:00:01,000\n첫 장면');
   await el('textStatus').filter({hasText:/입력했습니다/}).waitFor();
@@ -471,6 +480,7 @@ try{
   await ref.locator('[data-source=file]').click();
   await el('reelFile').waitFor();
   ok(await clean()&&await el('extractReel').isDisabled()&&await el('extractReel').innerText()==='대본 추출하기',width+' px file tab begins with just upload and extraction');
+  await centeredPicker('reelFile');
   // Local, synthetic WebM with a tone, no microphones or external media.
   const movie=Buffer.from(await ref.evaluate(async()=>{
    const c=document.createElement('canvas');c.width=100;c.height=160;
@@ -528,6 +538,53 @@ try{
   await el('reelFile').setInputFiles({name:'screen.webm',mimeType:'video/webm',buffer:movie});
   await el('extractReel').waitFor({timeout:16000});
   ok(await el('preview').isVisible()&&!await el('reelGuide').isVisible()&&await el('reelUrl').inputValue()===reel&&reads===1&&!await el('extractOK').isChecked()&&await fits(ref),width+' px failed link accepts device recording without charge or losing reference');
+  // Only a synthetic canvas and tone. No screen, microphone or external AI.
+  await ref.reload();
+  await ref.evaluate(()=>{
+   let request=0;
+   navigator.mediaDevices.getDisplayMedia=async constraints=>{
+    if(!constraints.audio||constraints.systemAudio!=='exclude'||constraints.selfBrowserSurface!=='exclude')throw Error('constraints');
+    request++;
+    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+    const stream=canvas.captureStream(12),track=stream.getVideoTracks()[0];
+    track.getSettings=()=>({displaySurface:request===1?'monitor':'browser'});
+    window.captureStreamFixture=stream;
+    if(request>=3){
+     const ac=new AudioContext(),out=ac.createMediaStreamDestination(),tone=ac.createOscillator();
+     tone.connect(out);tone.start();await ac.resume();stream.addTrack(out.stream.getAudioTracks()[0]);
+     let n=0;
+     const timer=setInterval(()=>{
+      if(track.readyState==='ended'){clearInterval(timer);ac.close();return}
+      ctx.fillStyle=++n%2?'#111':'#fff';ctx.fillRect(0,0,300,150);
+      window.fixtureFrames=n;
+     },80);
+    }
+    return stream;
+   };
+  });
+  const released=()=>ref.evaluate(()=>window.captureStreamFixture.getTracks().every(t=>t.readyState==='ended'));
+  await el('reelUrl').fill(reel);
+  ok(await el('tabCapture').isHidden(),width+' px no recording prompt before failed public lookup');
+  await el('loadReel').click();await el('captureStart').click();
+  await el('mediaStatus').filter({hasText:'전체 화면'}).waitFor();
+  ok(await released()&&await el('preview').isHidden(),width+' px refuse and release a non-tab surface');
+  await el('captureStart').click();await el('mediaStatus').filter({hasText:'탭 오디오 공유를 켜고'}).waitFor();
+  ok(await released()&&await el('preview').isHidden(),width+' px silent tab released immediately');
+  await el('captureStart').click();await el('captureCancel').click();
+  await el('mediaStatus').filter({hasText:'녹화를 취소'}).waitFor();
+  ok(await released()&&await el('preview').isHidden()&&await el('reelUrl').isEnabled(),width+' px cancellation discards local capture');
+  await el('captureStart').click();await el('captureEnd').waitFor();
+  await ref.waitForFunction(()=>window.fixtureFrames>=16);
+  ok(await el('reelUrl').isDisabled()&&await fits(ref),width+' px capture locks reference without overflow');
+  if(width===1280)await el('captureEnd').click();
+  else await ref.evaluate(()=>window.captureStreamFixture.getVideoTracks()[0].dispatchEvent(new Event('ended')));
+  await el('preview').waitFor({timeout:16000});
+  ok(await released()&&await el('reelUrl').inputValue()===reel&&!await el('extractOK').isChecked()&&reads===1&&await fits(ref),
+   width+' px real MediaRecorder preview remains local with source intact until consent');
+  await el('removeReel').click();
+  ok(await el('captureStart').isVisible()&&await el('preview').isHidden(),width+' px a discarded preview can be recorded again');
+  await el('reelUrl').fill(youtube);
+  ok(await el('tabCapture').isHidden(),width+' px changing platform clears Reel capture');
   await ref.reload();
   await ref.locator('[data-source=file]').click();await more();
   driveFormat='video/webm';driveBody=movie;
@@ -580,12 +637,14 @@ try{
   await el('reelUrl').fill('https://www.instagram.com/p/another_album/');await el('loadReel').click();
   await el('switchCards').click();
   const photoFile=i=>({name:'card-'+i+'.png',mimeType:'image/png',buffer:Buffer.from(images[i].split(',')[1],'base64')});
+  await centeredPicker('cardFiles');
   await el('cardFiles').setInputFiles([photoFile(1),photoFile(0)]);
   await el('cardStrip').locator('img').last().waitFor();
   const lastPhoto=await el('cardStrip').locator('img').last().getAttribute('src');
   await el('cardOK').check();await ref.getByRole('button',{name:'2장 앞으로'}).click();
   ok(await el('cardStrip').locator('img').first().getAttribute('src')===lastPhoto&&!await el('cardOK').isChecked(),width+' px offline reorder resets consent');
   await more();  await el('captionFile').setInputFiles(photoFile(2));await el('captionPreview').waitFor();
+  await centeredPicker('captionFile');
   await el('cardOK').check();await el('extractCards').click();await el('slides').waitFor();
   ok(cardCalls===2&&cardPayload.photos[0]===lastPhoto.split(',')[1]&&cardPayload.captionImage.startsWith('/9j')&&await el('refCaption').inputValue()==='게시물 본문'&&await fits(ref),width+' px failed link to multi-photo and caption screenshot');
   await el('slides').fill('꼭 보존할 수기 문구');await el('editSource').click();

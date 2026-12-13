@@ -68,6 +68,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  function controls(){
   for(const b of panel.querySelectorAll('button,input,select,textarea'))b.disabled=busy||b.dataset.edge==='1';
   $('cancelImport').disabled=false;
+  if(!$('captureActions').hidden)$('captureEnd').disabled=$('captureCancel').disabled=false;
   $('planClient').disabled=busy||legacyBusy();
   $('refSave').disabled=busy||!!current?.saved;
   $('adaptScript').disabled=busy||!available;
@@ -239,7 +240,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  $('switchCards').onclick=()=>source('cards');
  for(const b of panel.querySelectorAll('[data-source]'))b.onclick=()=>source(b.dataset.source);
  $('refFormat').onchange=()=>{for(const id of ['durationRow','refStyleRow','channelRow'])toggle(id,val('refFormat')==='shortform')};
- $('removeReel').onclick=()=>{clearVideo();toggle('fileRow',true);sourceOptions()};
+ $('removeReel').onclick=()=>{clearVideo();if(src==='link')offerFiles();else toggle('fileRow',true);sourceOptions()};
  function moreSources(open){
   toggle('morePanel',open);
   $('moreSources').setAttribute('aria-expanded',String(open));
@@ -291,6 +292,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   if(show)$('mediaStatus').after(original);
   else $('platformLabel').after(original);
   toggle('reelGuide',show);
+  toggle('tabCapture',show&&!!tabMime());
   say('videoFileLabel',show?'영상 또는 녹화본 첨부':'영상 첨부');
  }
  function offerFiles(){
@@ -480,6 +482,69 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    if(mediaURL!==selected){candidate.removeAttribute('src');candidate.load();URL.revokeObjectURL(selected)}
   }
  }
+ // A local alternative only when the public Reel could not be loaded.
+ // The browser owns tab selection. Never ask for a microphone or site credentials.
+ const tabMime=()=>navigator.mediaDevices?.getDisplayMedia&&
+  ['video/webm;codecs=vp8,opus','video/webm;codecs=vp9,opus'].find(t=>window.MediaRecorder?.isTypeSupported?.(t));
+ async function recordReelTab(mimeType){
+  let stream,timer,discarded=false;
+  const release=()=>stream?.getTracks().forEach(track=>track.stop());
+  const discard=()=>{discarded=true;release()};
+  window.addEventListener('pagehide',discard);
+  try{
+   try{
+    stream=await navigator.mediaDevices.getDisplayMedia({
+     video:{displaySurface:'browser',width:{ideal:1280},frameRate:{ideal:12}},audio:true,
+     systemAudio:'exclude',selfBrowserSurface:'exclude',monitorTypeSurfaces:'exclude',surfaceSwitching:'exclude'
+    });
+   }catch(e){
+    if(e.name==='NotAllowedError'||e.name==='AbortError')return null;
+    reason('이 브라우저에서 탭을 녹화할 수 없습니다. 영상이나 녹화본을 첨부하세요.');
+   }
+   if(discarded)return null;
+   const [track]=stream.getVideoTracks();
+   if(track?.getSettings().displaySurface!=='browser')reason('전체 화면이나 창은 녹화하지 않습니다. 릴스가 열린 탭을 선택하세요.');
+   if(!stream.getAudioTracks().some(t=>t.readyState==='live'))reason('탭 오디오 공유를 켜고 릴스 탭을 다시 선택하세요.');
+   const recorder=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:2000000});
+   const chunks=[];
+   let bytes=0;
+   const done=new Promise((resolve,reject)=>{
+    const stop=()=>{if(recorder.state!=='inactive')recorder.stop();release()};
+    const cancel=()=>{discarded=true;stop()};
+    recorder.ondataavailable=event=>{
+     bytes+=event.data.size;
+     if(bytes>120*1024*1024){stop();reject(Error('녹화 용량이 120MB를 넘었습니다. 짧게 녹화해 주세요.'))}
+     else if(!discarded&&event.data.size)chunks.push(event.data);
+    };
+    recorder.onerror=()=>reject(Error('녹화하지 못했습니다. 영상 파일을 첨부하세요.'));
+    recorder.onstop=()=>resolve(discarded?null:new Blob(chunks,{type:mimeType}));
+    track.onended=stop;
+    $('captureEnd').onclick=stop;
+    $('captureCancel').onclick=cancel;
+    recorder.start(1000);
+    timer=setTimeout(stop,175000);
+   });
+   toggle('captureStart',false);toggle('captureHint',false);toggle('captureActions',true);
+   $('captureEnd').disabled=$('captureCancel').disabled=false;
+   say('mediaStatus','녹화 중 · 릴스를 재생한 뒤 공유 중지 또는 녹화 완료를 누르세요. 최대 2분 55초');
+   return await done;
+  }finally{
+   clearTimeout(timer);release();window.removeEventListener('pagehide',discard);
+   $('captureEnd').onclick=$('captureCancel').onclick=null;
+   toggle('captureActions',false);toggle('captureStart',true);toggle('captureHint',true);
+  }
+ }
+ $('captureStart').onclick=()=>run('mediaStatus','릴스가 열린 탭을 선택하세요.',async()=>{
+  const p=parseReferenceLink(val('reelUrl')),type=tabMime();
+  if(!type||src!=='link'||p?.platform!=='instagram'||!p.url.includes('/reel/')||$('tabCapture').hidden)return;
+  const recording=await recordReelTab(type);
+  if(!recording)return say('mediaStatus','녹화를 취소했습니다.');
+  say('mediaStatus','녹화본을 확인하고 있습니다…');
+  if(await preview(recording)){
+   loadedUrl=p.url;
+   say('mediaStatus','녹화본에 릴스와 소리만 담겼는지 확인한 뒤 추출하세요.');
+  }
+ });
  $('reelFile').onchange=()=>{
   const file=$('reelFile').files[0];
   if(file)run('mediaStatus','영상을 확인하고 있습니다…',()=>preview(file));
