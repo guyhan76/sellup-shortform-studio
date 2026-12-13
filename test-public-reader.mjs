@@ -45,6 +45,16 @@ const recovered=await request(()=>page('<title>Login • Instagram</title>'),()=
 assert.equal(recovered.kind,'video');assert.equal(recovered.caption,'게시물 문구');
 assert.deepEqual(calls,[link,embed,media]);
 pass('Captioned public player yields a verified clip separately from its caption');
+const wrapped=()=>page('<script>window.unused({"contextJSON":'+JSON.stringify(JSON.stringify({media:clip}))+'})</script>');
+assert.equal((await request(login,wrapped)).kind,'video');
+assert.deepEqual(calls,[link,embed,media]);
+pass('Inline embed is treated only as data');
+const publicShell=await request(login,empty,model);
+assert.equal(publicShell.caption,'공개 캡션');assert.equal(reads,1);
+assert.deepEqual(calls,[link,embed,media]);
+await assert.rejects(request(login,empty,undefined),/로그인/);
+assert.equal(reads,1);
+pass('Check anonymous availability on an empty public player, never follow the login URL');
 const alt=await request(empty,empty,model);
 assert.equal(alt.kind,'video');assert.equal(alt.caption,'공개 캡션');
 assert.deepEqual(calls,[link,embed,media]);assert.equal(reads,1);

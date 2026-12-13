@@ -7,6 +7,7 @@ import re
 import sys
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, Request
 
 sys.path.insert(0, str(Path.cwd() / "reader.whl"))
@@ -49,21 +50,45 @@ class PublicReader(YoutubeDL):
             # No third-party URLs, cookie jar, sign-in, redirect or retries.
             request = Request(req.url, headers={"User-Agent": "SellupShortformStudio/1.0 (public post preview)",
                                                 "Accept-Encoding": "identity"})
-            with self.opener.open(request, timeout=3) as reply:
+            try:
+                response = self.opener.open(request, timeout=3)
+            except HTTPError as err:
+                # Instagram can add a trailing slash. Never follow a URL supplied by the response.
+                with err:
+                    if (err.code not in (301, 308) or path != "/p/" + self.code
+                            or err.headers.get("Location") not in (path + "/", req.url + "/")):
+                        raise ValueError("unavailable") from None
+                request.full_url = req.url + "/"
+                response = self.opener.open(request, timeout=3)
+            with response as reply:
                 if reply.status != 200:
                     raise ValueError("unavailable")
                 data = reply.read(4_000_001)
                 if len(data) > 4_000_000:
                     raise ValueError("response limit")
+        if path.startswith("/api/"):
+            ruling = json.loads(data)
+            if ruling.get("status") != "ok" or ruling.get("title") or ruling.get("description"):
+                raise ValueError("unavailable")
         return Response(io.BytesIO(data), req.url, {"Content-Type": "application/json" if
                         path.startswith("/api/") else "text/html; charset=utf-8"})
+
+
+class PublicPost(InstagramIE):
+    def _extract_product(self, product_info, video_id=None, get_comments=True):
+        item = product_info
+        if (not isinstance(item, dict) or item.get("code") != video_id or item.get("is_private")
+                or item.get("is_gated") or item.get("is_unavailable") or item.get("carousel_media")
+                or any((item.get(k) or {}).get("is_private") for k in ("owner", "user"))):
+            raise ValueError("unverified post")
+        return super()._extract_product(item, video_id=video_id, get_comments=False)
 
 
 def extract(code, fixture=None):
     if not re.fullmatch(r"[A-Za-z0-9_-]{4,28}", code):
         raise ValueError("invalid code")
     with PublicReader(code, fixture) as client:
-        result = InstagramIE(client).extract("https://www.instagram.com/reel/" + code + "/")
+        result = PublicPost(client).extract("https://www.instagram.com/reel/" + code + "/")
     if result.get("id") != code or result.get("_type") == "playlist":
         raise ValueError("wrong item")
     formats = [f for f in result.get("formats", []) if not f.get("fragments")
@@ -91,6 +116,17 @@ def self_test():
     for url in ["https://www.instagram.com/accounts/login/", "https://www.instagram.com/p/another",
                 "https://example.org/", "https://www.instagram.com:443/", "http://www.instagram.com/"]:
         assert not permitted(url, code)
+    for invalid in ({"code": "other"}, {"user": {"is_private": True}}, {"is_gated": True}):
+        item.update(invalid)
+        fixture["/p/" + code] = b'<script type="application/json" data-sjs>' + json.dumps(page).encode() + b"</script>"
+        try:
+            extract(code, fixture)
+        except ValueError as error:
+            assert str(error) == "unverified post"
+        else:
+            raise AssertionError("Expected rejection")
+        item.pop("user", None)
+        item["code"] = code
     return {"ok": True}
 
 

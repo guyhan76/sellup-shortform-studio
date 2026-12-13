@@ -85,11 +85,18 @@ function pageMedia(html,canonical,allowCards,embed=false){
  }
  let budget=60000;
  // Embedded posts use a second layer of JSON in contextJSON. Never execute page scripts.
- let contextBudget=2_000_000;
+ let contextBudget=2_000_000,otherPost=false;
  for(const [,attrs,data] of html.matchAll(/<script\b([^>]{0,1024})>([\s\S]*?)<\/script>/gi)){
   const kind=attrs.match(/\btype\s*=\s*["']application\/(ld\+json|json)["']/i)?.[1];
-  if(!kind&&!/\bdata-sjs\b/i.test(attrs))continue;
-  let json;try{json=JSON.parse(data)}catch{continue}
+  let json;
+  if(!kind&&!/\bdata-sjs\b/i.test(attrs)){
+   if(!embed||!data.includes('"contextJSON"'))continue;
+   // Some public embeds wrap the JSON value in an inline script.
+   const start=data.indexOf('"contextJSON"');
+   const literal=data.slice(start+13).match(/^\s*:\s*("(?:[^"\\]|\\.)*")/)?.[1];
+   if(!literal||literal.length>contextBudget)continue;
+   try{json={contextJSON:JSON.parse(literal)}}catch{continue}
+  }else try{json=JSON.parse(data)}catch{continue}
   if(kind?.toLowerCase()==='ld+json'){
    for(const video of [json,json?.video,...(Array.isArray(json?.['@graph'])?json['@graph']:[])]){
     if(video?.['@type']!=='VideoObject')continue;
@@ -111,6 +118,7 @@ function pageMedia(html,canonical,allowCards,embed=false){
     contextBudget-=item.contextJSON.length;
     try{stack.push(JSON.parse(item.contextJSON))}catch{}
    }
+   if(item.shortcode||typeof item.code==='string'&&(item.video_versions||item.video_url))otherPost=true;
    if(item.code===code||item.shortcode===code){
     if(item.is_private===true||item.user?.is_private===true||item.owner?.is_private===true||
        item.is_unavailable===true||item.is_gated===true||item.if_not_gated_logged_out===null)return {blocked:true};
@@ -129,7 +137,8 @@ function pageMedia(html,canonical,allowCards,embed=false){
    for(const child of Object.values(item))if(child&&typeof child==='object'&&stack.length<budget)stack.push(child);
   }
  }
- return {caption,url:videoUrl,track,transcript,identified};
+ const unrelated=embed&&!identified&&(otherPost||info.has('og:video')||info.has('og:video:url')||info.has('og:video:secure_url'));
+ return {caption,url:videoUrl,track,transcript,identified,blocked:unrelated};
 }
 async function limited(res,max){
  const chunks=[];let n=0;
@@ -181,7 +190,7 @@ async function publicInfo(parsed,fetcher){
  }
 }
 // Follow public permalink changes only. No cookies, no login/challenge or off-site hops.
-const signIn='인스타그램 로그인이 필요한 영상입니다. 영상이나 화면 녹화본을 첨부해 주세요.';
+const signIn='인스타그램이 로그인을 요청해 공개 대사를 확인할 수 없습니다.';
 function loginRequired(){throw Object.assign(Error(signIn),{status:422,loginPage:true})}
 async function instagramPage(page,fetcher,settings){
  const seen=new Set(),code=codeOf(page);
@@ -260,10 +269,11 @@ async function publicPost(page,fetcher,settings,allowCards,reader){
  if(embedded.caption)post.caption=embedded.caption;
  if(embedded.url||embedded.track||embedded.transcript)
   return {...embedded,caption:post.caption};
- // A login wall alone is never an invitation to fetch restricted material.
- if(login&&!embedded.identified)stop(signIn);
+ // A public player shell may not contain the video. The anonymous extractor
+ // checks availability and only accepts the explicitly non-gated public object.
  if(!settings.signal.aborted){
-  const result=await reader(code,settings.signal);
+  let result;
+  try{result=await reader(code,settings.signal)}catch{} // An optional reader cannot discard the caption.
   if(result?.code===code&&Array.isArray(result.urls)){
    const url=result.urls.slice(0,6).map(allowedMedia).find(Boolean);
    if(url){
