@@ -113,6 +113,9 @@ try{
   const email='customer'+width+'@example.test';
   await field('name').fill('예시 '+width);
   await field('email').fill(email);
+  const profileFields={companyPhone:'02-0000-0000',contactPhone:'010-0000-0000',kakaoId:'Studio_'+width,companyAddress:'서울 예시로 12, 3층 "A&B"',taxInvoiceEmail:'billing+'+width+'@example.test'};
+  for(const [key,value] of Object.entries(profileFields))await field(key).fill(value);
+  ok(await field('contactPhone').getAttribute('type')==='tel'&&await field('companyPhone').getAttribute('type')==='tel'&&await field('taxInvoiceEmail').getAttribute('type')==='email'&&await fits(page,'dialog'),width+' px client contact form fits and uses tel and email inputs');
   await field('homepage').fill('https://example.test/');
   await field('instagram').fill('https://www.instagram.com/example/');
   await field('tone').fill('차분한 설명 '+width);
@@ -134,6 +137,14 @@ try{
   ok(await page.locator('#folder-alert').isVisible(),width+' px reused folder warning');
   await field('final').fill('https://drive.google.com/drive/folders/final');
   await field('reviewFolder').fill('https://drive.google.com/drive/folders/private');
+  await page.locator('#modal-form button[type=submit]').click();
+  await page.locator('dialog').waitFor({state:'hidden'});
+  const editProfile=async()=>page.locator('.client-card').filter({hasText:'예시 '+width}).locator('[data-action="edit-client"]').click();
+  await page.reload();await nav('clients');await editProfile();
+  const contactMatches=async()=> (await Promise.all(Object.entries(profileFields).map(async ([key,value])=>await field(key).inputValue()===value))).every(Boolean);
+  ok(await contactMatches()&&await field('email').inputValue()===email,width+' px all five private fields survive reload with exact punctuation');
+  profileFields.taxInvoiceEmail='new-billing'+width+'@example.test';
+  await field('taxInvoiceEmail').fill(profileFields.taxInvoiceEmail);
   await page.locator('#modal-form button[type=submit]').click();
   await page.locator('dialog').waitFor({state:'hidden'});
   await nav('drive');
@@ -793,6 +804,8 @@ try{
   await clientCard.locator('[data-action="invite"]').click();
   await page.getByRole('button',{name:'초대 링크 만들기'}).click();
   const invite=await page.locator('#modal-form input[readonly]').inputValue();
+  const noticeText=await page.locator('#modal-form').textContent();
+  ok(!Object.values(profileFields).some(value=>noticeText.includes(value)),width+' px invitation copy has no internal contact details');
   ok(invite.startsWith(base+'/client#invite=')&&await page.getByRole('button',{name:'안내문 함께 복사'}).isVisible()&&await fits(page,'dialog'),width+' px customer invitation and copy are separate from preview');
   await page.locator('.dialog-foot [data-action="close-dialog"]').click();
   const customerContext=await browser.newContext({viewport:{width,height:812}});
@@ -813,6 +826,9 @@ try{
   await clientCard.locator('[data-action="invite"]').click();
   ok(await page.locator('#modal-form input[readonly]').inputValue()===base+'/client',width+' px active client gets stable login instead of a new invitation');
   await page.locator('.dialog-foot [data-action="close-dialog"]').click();
+  await editProfile();
+  ok(await contactMatches()&&!await field('email').isEditable()&&await field('taxInvoiceEmail').isEditable()&&await field('email').inputValue()===email,width+' px active account locks only login email, billing remains editable');
+  await page.getByRole('button',{name:'취소',exact:true}).click();
   ok(!await customer.getByRole('button',{name:'자료실'}).count()&&!await customer.locator('a[href*="/folders/"]').count()&&!await customer.getByRole('button',{name:'계약 현황'}).count(),width+' px only allowed items, no folders or unshared contract');
   await nav('contents');
   await edit();
