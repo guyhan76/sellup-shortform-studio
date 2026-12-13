@@ -1,5 +1,5 @@
 // Public Instagram media, or publisher metadata for YouTube and TikTok.
-import {parseReferenceLink,networks} from './public/link-tools.mjs';
+import {parseReferenceLink,networks,transcriptText} from './public/link-tools.mjs';
 const stop=(message,status=422)=>{throw Object.assign(new Error(message),{status})};
 const fallback='공개 영상을 불러올 수 없습니다. 사용 권한이 있는 영상 파일을 올리거나 원문을 직접 입력하세요.';
 export function permalink(raw){
@@ -72,7 +72,7 @@ function pageMedia(html,canonical,allowCards){
   try{identified=codeOf(info.get('og:url'))===code}catch{return {}}
   if(!identified)return {};
  }
- let caption='',videoUrl;
+ let caption='',videoUrl,track,transcript;
  if(identified){
   // Only a quoted post excerpt, never site marketing or login copy.
   const desc=decodeMeta(info.get('og:description'));
@@ -88,6 +88,9 @@ function pageMedia(html,canonical,allowCards){
    for(const video of [json,json?.video,...(Array.isArray(json?.['@graph'])?json['@graph']:[])]){
     if(video?.['@type']!=='VideoObject')continue;
     if(video.url){try{if(codeOf(video.url)!==code)continue}catch{continue}}
+    if(video.url&&typeof video.transcript==='string'&&video.transcript.length<=9000){
+     try{transcript??=transcriptText(video.transcript,'txt')}catch{}
+    }
     videoUrl??=allowedMedia(video.contentUrl);
    }
    continue;
@@ -97,7 +100,9 @@ function pageMedia(html,canonical,allowCards){
   while(stack.length&&budget-->0){
    const item=stack.pop();
    if(!item||typeof item!=='object')continue;
-   if((item.code===code||item.shortcode===code)&&item.is_private!==true&&item.user?.is_private!==true){
+   if(item.code===code||item.shortcode===code){
+    if(item.is_private===true||item.user?.is_private===true||item.owner?.is_private===true)return {};
+    track??=allowedMedia(item.video_subtitles_uri);
     const text=item.caption?.text||item.edge_media_to_caption?.edges?.[0]?.node?.text;
     if(typeof text==='string'&&text.trim())caption=text.trim();
     if(allowCards){
@@ -111,7 +116,7 @@ function pageMedia(html,canonical,allowCards){
    for(const child of Object.values(item))if(child&&typeof child==='object'&&stack.length<budget)stack.push(child);
   }
  }
- return {caption,url:videoUrl};
+ return {caption,url:videoUrl,track,transcript};
 }
 async function limited(res,max){
  const chunks=[];let n=0;
@@ -162,7 +167,51 @@ async function publicInfo(parsed,fetcher){
   stop(name+' 공개 정보를 가져오지 못했습니다. '+(parsed.short?'원본 영상 주소를 붙여넣거나 ':'')+'영상이나 자막 파일을 선택하세요.');
  }
 }
-export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards=false}={}){
+// Follow public permalink changes only. No cookies, no login/challenge or off-site hops.
+const signIn='인스타그램이 관리센터에 로그인을 요청했습니다. 링크만으로는 대사를 가져올 수 없습니다.';
+async function instagramPage(page,fetcher,settings){
+ const seen=new Set(),code=codeOf(page);
+ let url=page;
+ while(!seen.has(url)&&seen.size<3){
+  seen.add(url);
+  const doc=await fetcher(url,{...settings,redirect:'manual',headers:{
+   Accept:'text/html,application/xhtml+xml','Accept-Language':'ko-KR,ko;q=0.9,en;q=0.7',
+   'User-Agent':'SellupShortformStudio/1.0 (public post preview)'
+  }});
+  if(doc.ok&&/^text\/html\b/i.test(doc.headers.get('content-type')||'')){
+   const html=(await limited(doc,4000000)).toString('utf8');
+   if(/<title[^>]*>\s*(?:Login|Log in|로그인)\s*[•|·-]\s*Instagram/i.test(html))stop(signIn);
+   return html;
+  }
+  await doc.body?.cancel();
+  if(doc.status===429)stop('인스타그램이 요청 횟수를 제한했습니다. 잠시 후 다시 시도하세요.');
+  if(doc.status===401||doc.status===403)stop('인스타그램이 관리센터의 원본 요청을 거절했습니다.');
+  if(doc.status===404||doc.status===410)stop('게시물을 찾을 수 없습니다. 링크와 공개 범위를 확인하세요.');
+  if(![301,302,303,307,308].includes(doc.status))break;
+  const location=doc.headers.get('location');
+  if(!location||location.length>2048||/[\\\t\r\n]/.test(location))break;
+  const next=new URL(location,url);
+  if(next.origin!=='https://www.instagram.com'||next.username||next.password)break;
+  if(next.pathname.startsWith('/accounts/login'))stop(signIn);
+  const parsed=parseReferenceLink(next.href);
+  if(parsed?.platform!=='instagram'||codeOf(parsed.url)!==code)break;
+  url=next.origin+next.pathname;
+ }
+ stop('인스타그램에서 같은 게시물의 공개 페이지를 확인할 수 없습니다.');
+}
+async function publicTranscript(post,fetcher,settings){
+ if(post.transcript)return post.transcript;
+ if(!post.track)return;
+ try{
+  const res=await fetcher(post.track,{...settings,headers:{Accept:'text/vtt,application/octet-stream'}});
+  if(!res.ok||!/^(?:text\/(?:vtt|plain)|application\/octet-stream)\b/i.test(res.headers.get('content-type')||'')){
+   await res.body?.cancel();return;
+  }
+  const raw=(await limited(res,1024*1024)).toString('utf8');
+  if(/^\uFEFF?WEBVTT(?:\s|$)/.test(raw))return transcriptText(raw,'vtt');
+ }catch{} // A missing or malformed optional track must not prevent video preview.
+}
+export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards=false,allowTranscript=false}={}){
  const parsed=parseReferenceLink(raw);
  if(!parsed)stop('인스타그램·유튜브·틱톡의 영상 또는 게시물 주소를 확인하세요.',400);
  if(parsed.platform!=='instagram')return publicInfo(parsed,fetcher);
@@ -170,17 +219,18 @@ export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards
  const settings={redirect:'error',credentials:'omit',signal:AbortSignal.timeout(24000)};
  let caption='',stage='page';
  try{
-  const doc=await fetcher(page,{...settings,headers:{Accept:'text/html'}});
-  if(!doc.ok||!doc.headers.get('content-type')?.startsWith('text/html')){
-   await doc.body?.cancel();stop(fallback);
-  }
+  const html=await instagramPage(page,fetcher,settings);
   stage='metadata';
-  const post=pageMedia((await limited(doc,4000000)).toString('utf8'),page,allowCards);
+  const post=pageMedia(html,page,allowCards);
   caption=post.caption;
   if(post.cards){
    const result={kind:'cards',caption:allowCaption?(caption||'').slice(0,3000):''};
    try{return {...result,photos:await downloadCards(post.cards,fetcher,settings)}}
    catch{return {...result,photos:[],warning:'모든 장을 확인할 수 없습니다. 원본 순서대로 사진을 선택하세요.'}}
+  }
+  if(allowTranscript){
+   const spoken=await publicTranscript(post,fetcher,settings);
+   if(spoken)return {kind:'transcript',spoken,caption:allowCaption?(caption||'').slice(0,3000):'',hasVideo:!!post.url};
   }
   if(!post.url)stop(fallback);
   stage='video';
@@ -194,8 +244,10 @@ export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards
  }catch(e){
   if(allowCaption&&caption)return {kind:'caption',caption:caption.slice(0,3000)};
   if(e.status===413)throw e;
-  if(stage==='page')stop('인스타그램에서 공개 페이지를 받지 못했습니다. 사진이나 영상을 직접 선택하세요.');
-  if(stage==='metadata')stop('이 페이지에서 원본을 찾지 못했습니다. 사진이나 영상을 직접 선택하세요.');
+  if(stage==='page'&&e.status===422)throw e;
+  if(settings.signal.aborted)stop('인스타그램 응답이 늦습니다. 잠시 후 다시 시도하세요.');
+  if(stage==='page')stop('인스타그램 연결에 실패했습니다. 잠시 후 다시 시도하세요.');
+  if(stage==='metadata')stop('이 게시물에서 가져올 수 있는 공개 영상이나 자막이 없습니다.');
   stop(fallback);
  }
 }

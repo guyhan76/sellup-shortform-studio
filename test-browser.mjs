@@ -279,6 +279,24 @@ try{
   await el('loadReel').click();await ref.getByText('공개 영상 접근 제한').waitFor();
   ok(await el('spoken').isVisible()&&!await el('spoken').inputValue(),width+' px inaccessible link offers direct input and no fake transcript');
   ok(await el('fileRow').isVisible()&&await el('openOriginal').getAttribute('href')==='https://www.instagram.com/reel/test_clip/'&&await fits(ref),width+' px link recovery with inline file picker');
+  ok(await el('reelGuide').isVisible()&&!await el('switchCards').isVisible()&&await el('videoFileLabel').innerText()==='릴스 영상 · 화면 녹화본 선택',width+' px failed Reel offers an inline recording instead of an album');
+  await ref.route('**/api/reference/link',r=>{
+   const input=r.request().postDataJSON();
+   assert.ok(input.allowTranscript&&input.url==='https://www.instagram.com/reel/test_clip/');
+   return r.fulfill({json:{kind:'transcript',spoken:'공개 자막 첫 줄',caption:'게시물 소개',hasVideo:true}});
+  },{times:1});
+  await el('loadReel').click();
+  await el('mediaStatus').filter({hasText:'공개 자막을'}).waitFor();
+  ok(await el('spoken').inputValue()==='공개 자막 첫 줄'&&await el('refCaption').inputValue()==='게시물 소개'&&
+    !await el('voice').isChecked()&&!await el('extractOK').isChecked()&&await el('loadReel').innerText()==='영상도 불러오기'&&await fits(ref),width+' px free IG transcript populates speech separately and disables duplicate voice extraction');
+  await el('spoken').fill('수정한 대사');
+  await ref.route('**/api/reference/link',r=>{
+   assert.equal(r.request().postDataJSON().allowTranscript,false);
+   return r.fulfill({status:422,json:{error:'영상 원본 없음'}});
+  },{times:1});
+  await el('loadReel').click();await ref.getByText('영상 원본 없음').waitFor();
+  ok(await el('spoken').inputValue()==='수정한 대사'&&await el('refCaption').inputValue()==='게시물 소개'&&await el('reelGuide').isVisible(),width+' px failed video follow-up retains edited transcript and caption');
+  await ref.reload();
   await el('reelUrl').fill('https://other.example/reel/test_clip/');
   ok(!await el('openOriginal').isVisible(),width+' px untrusted link never opens');
   await el('reelUrl').fill('https://www.instagram.com/reel/test_clip/?share=test');
@@ -445,6 +463,13 @@ try{
   await el('extractOK').check();await el('extractReel').click();
   await el('spoken').waitFor({timeout:20000});
   ok(reads===1&&extracted.audio.startsWith('UklG')&&extracted.frames.length>=2&&extracted.frames[0].jpg.startsWith('/9j')&&await el('spoken').inputValue()==='테스트 음성'&&!await el('extractOK').isChecked(),width+' px real WAV and JPEG extraction, mock transcript');
+  await ref.reload();
+  const reel='https://www.instagram.com/reel/test_clip/';
+  await el('reelUrl').fill(reel);
+  await el('loadReel').click();await el('reelGuide').waitFor();
+  await el('reelFile').setInputFiles({name:'screen.webm',mimeType:'video/webm',buffer:movie});
+  await el('extractReel').waitFor({timeout:16000});
+  ok(await el('preview').isVisible()&&!await el('reelGuide').isVisible()&&await el('reelUrl').inputValue()===reel&&reads===1&&!await el('extractOK').isChecked()&&await fits(ref),width+' px failed link accepts device recording without charge or losing reference');
   await ref.reload();
   driveFormat='video/webm';driveBody=movie;
   const driveMovie=await openImport('importDrive');
