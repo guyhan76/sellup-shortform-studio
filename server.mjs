@@ -1,6 +1,7 @@
 import http from 'node:http';
 import {adapt,extract,extractCards} from './reference.mjs';
 import {fetchReel,writeVideoWithCaption} from './reel-source.mjs';
+import {prepareReader,readPublicReel} from './instagram-reader.mjs';
 import {issueRecovery,validRecovery} from './admin-recovery.mjs';
 import {serveBrand} from './brand-assets.mjs';
 import { initialAdminCredentials } from './admin-config.mjs';
@@ -222,7 +223,7 @@ const server=http.createServer(async(req,res)=>{
     const input=await body(req,isCards||path.endsWith('/extract')?11200000:150000);
     if((await admin()).id!==user.id)fail(403,'로그인을 확인하세요.');
     const result=isPlan?await adapt(input):isCards?await extractCards(input):
-     path.endsWith('/link')?await fetchReel(input.url,fetch,{allowCaption:input.allowCaption===true,allowCards:input.allowCards===true,allowTranscript:input.allowTranscript===true,includeVideoCaption:input.includeVideoCaption===true}):await extract(input);
+     path.endsWith('/link')?await fetchReel(input.url,fetch,{publicReader:readPublicReel,allowCaption:input.allowCaption===true,allowCards:input.allowCards===true,allowTranscript:input.allowTranscript===true,includeVideoCaption:input.includeVideoCaption===true}):await extract(input);
     if((await admin()).id!==user.id)fail(403,'로그인을 확인하세요.');
     if(path.endsWith('/link')&&result.kind==='video'&&Buffer.isBuffer(result.bytes)){
      writeVideoWithCaption(res,result);return;
@@ -296,6 +297,7 @@ const server=http.createServer(async(req,res)=>{
  }catch(err){if(!res.headersSent)json(res,err.status||500,{error:err.status?err.message:'서버 오류가 발생했습니다.'});else res.end();if(!err.status)console.error('request failed:',err.name)}
 });
 server.listen(PORT,HOST,()=>console.log(`Sellup Shortform Studio: ${ORIGIN} (demo: ${ORIGIN}/demo)`));
+if(production&&process.env.RENDER==='true')void prepareReader();
 
 function shutdown(){server.close(async()=>{await db.close();process.exit(0)});setTimeout(()=>process.exit(1),10000).unref()}
 process.once('SIGTERM',shutdown);process.once('SIGINT',shutdown);

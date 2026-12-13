@@ -60,7 +60,7 @@ async function downloadCards(urls,fetcher,settings){
  }
  return photos;
 }
-function pageMedia(html,canonical,allowCards){
+function pageMedia(html,canonical,allowCards,embed=false){
  const code=codeOf(canonical),info=new Map();
  for(const tag of html.match(/<meta\b[^>]{1,16000}>/gi)||[]){
   const attrs={};
@@ -70,8 +70,8 @@ function pageMedia(html,canonical,allowCards){
  }
  let identified=false;
  if(info.get('og:url')){
-  try{identified=codeOf(info.get('og:url'))===code}catch{return {}}
-  if(!identified)return {};
+  try{identified=codeOf(info.get('og:url'))===code}catch{return {blocked:true}}
+  if(!identified)return {blocked:true};
  }
  let caption='',videoUrl,track,transcript;
  if(identified){
@@ -80,14 +80,20 @@ function pageMedia(html,canonical,allowCards){
   caption=desc.match(/:\s*["“]([\s\S]+)["”]\s*\.?$/)?.[1]?.trim()||'';
  }
  for(const key of ['og:video:secure_url','og:video','og:video:url']){
+  if(embed&&!identified)break;
   const url=allowedMedia(info.get(key));if(url){videoUrl=url;break}
  }
  let budget=60000;
- for(const [,kind,data] of html.matchAll(/<script\b[^>]{0,512}?\btype\s*=\s*["']application\/(ld\+json|json)["'][^>]{0,512}>([\s\S]*?)<\/script>/gi)){
+ // Embedded posts use a second layer of JSON in contextJSON. Never execute page scripts.
+ let contextBudget=2_000_000;
+ for(const [,attrs,data] of html.matchAll(/<script\b([^>]{0,1024})>([\s\S]*?)<\/script>/gi)){
+  const kind=attrs.match(/\btype\s*=\s*["']application\/(ld\+json|json)["']/i)?.[1];
+  if(!kind&&!/\bdata-sjs\b/i.test(attrs))continue;
   let json;try{json=JSON.parse(data)}catch{continue}
-  if(kind.toLowerCase()==='ld+json'){
+  if(kind?.toLowerCase()==='ld+json'){
    for(const video of [json,json?.video,...(Array.isArray(json?.['@graph'])?json['@graph']:[])]){
     if(video?.['@type']!=='VideoObject')continue;
+    if(embed&&!video.url)continue;
     if(video.url){try{if(codeOf(video.url)!==code)continue}catch{continue}}
     if(video.url&&typeof video.transcript==='string'&&video.transcript.length<=9000){
      try{transcript??=transcriptText(video.transcript,'txt')}catch{}
@@ -101,8 +107,14 @@ function pageMedia(html,canonical,allowCards){
   while(stack.length&&budget-->0){
    const item=stack.pop();
    if(!item||typeof item!=='object')continue;
+   if(typeof item.contextJSON==='string'&&item.contextJSON.length<=contextBudget){
+    contextBudget-=item.contextJSON.length;
+    try{stack.push(JSON.parse(item.contextJSON))}catch{}
+   }
    if(item.code===code||item.shortcode===code){
-    if(item.is_private===true||item.user?.is_private===true||item.owner?.is_private===true)return {};
+    if(item.is_private===true||item.user?.is_private===true||item.owner?.is_private===true||
+       item.is_unavailable===true||item.is_gated===true||item.if_not_gated_logged_out===null)return {blocked:true};
+    identified=true;
     track??=allowedMedia(item.video_subtitles_uri);
     const text=item.caption?.text||item.edge_media_to_caption?.edges?.[0]?.node?.text;
     if(typeof text==='string'&&text.trim())caption=text.trim();
@@ -117,7 +129,7 @@ function pageMedia(html,canonical,allowCards){
    for(const child of Object.values(item))if(child&&typeof child==='object'&&stack.length<budget)stack.push(child);
   }
  }
- return {caption,url:videoUrl,track,transcript};
+ return {caption,url:videoUrl,track,transcript,identified};
 }
 async function limited(res,max){
  const chunks=[];let n=0;
@@ -169,7 +181,8 @@ async function publicInfo(parsed,fetcher){
  }
 }
 // Follow public permalink changes only. No cookies, no login/challenge or off-site hops.
-const signIn='인스타그램이 관리센터에 로그인을 요청했습니다. 링크만으로는 대사를 가져올 수 없습니다.';
+const signIn='인스타그램 로그인이 필요한 영상입니다. 영상이나 화면 녹화본을 첨부해 주세요.';
+function loginRequired(){throw Object.assign(Error(signIn),{status:422,loginPage:true})}
 async function instagramPage(page,fetcher,settings){
  const seen=new Set(),code=codeOf(page);
  let url=page;
@@ -181,7 +194,7 @@ async function instagramPage(page,fetcher,settings){
   }});
   if(doc.ok&&/^text\/html\b/i.test(doc.headers.get('content-type')||'')){
    const html=(await limited(doc,4000000)).toString('utf8');
-   if(/<title[^>]*>\s*(?:Login|Log in|로그인)\s*[•|·-]\s*Instagram/i.test(html))stop(signIn);
+   if(loginPage(html))loginRequired();
    return html;
   }
   await doc.body?.cancel();
@@ -193,13 +206,76 @@ async function instagramPage(page,fetcher,settings){
   if(!location||location.length>2048||/[\\\t\r\n]/.test(location))break;
   const next=new URL(location,url);
   if(next.origin!=='https://www.instagram.com'||next.username||next.password)break;
-  if(next.pathname.startsWith('/accounts/login'))stop(signIn);
+  if(next.pathname.startsWith('/accounts/login'))loginRequired();
   const parsed=parseReferenceLink(next.href);
   if(parsed?.platform!=='instagram'||codeOf(parsed.url)!==code)break;
   url=next.origin+next.pathname;
  }
  stop('인스타그램에서 같은 게시물의 공개 페이지를 확인할 수 없습니다.');
 }
+// A public embed can be available independently of the regular anonymous page.
+// Request only this exact post. Do not follow redirects or take media from other posts.
+async function embeddedPost(page,fetcher,settings){
+ const url='https://www.instagram.com/p/'+codeOf(page)+'/embed/captioned/';
+ const res=await fetcher(url,{...settings,redirect:'manual',headers:{
+  Accept:'text/html','Accept-Language':'ko-KR,ko;q=0.9,en;q=0.7',
+  'User-Agent':'SellupShortformStudio/1.0 (public post preview)'
+ }});
+ if(!res.ok||!/^text\/html\b/i.test(res.headers.get('content-type')||'')){
+  await res.body?.cancel();
+  if(res.status===429)stop('인스타그램이 요청 횟수를 제한했습니다. 잠시 후 다시 시도하세요.');
+  return {blocked:true};
+ }
+ const html=(await limited(res,4000000)).toString('utf8');
+ if(loginPage(html)||deniedPage(html))return {blocked:true};
+ return pageMedia(html,page,false,true);
+}
+
+const loginPage=html=>/<title[^>]*>\s*(?:Login|Log in|로그인)\s*[•|·-]\s*Instagram/i.test(html);
+const deniedPage=html=>/<title[^>]*>\s*(?:Challenge|Security Check|보안 확인|Page Not Found|페이지를 사용할 수 없습니다)/i.test(html);
+async function publicPost(page,fetcher,settings,allowCards,reader){
+ const code=codeOf(page);
+ const eligible=reader&&page.includes('/reel/')&&code.length<=28;
+ let post={},login=false;
+ try{
+  const html=await instagramPage(page,fetcher,settings);
+  if(deniedPage(html))stop('게시물의 공개 범위를 확인하세요.');
+  post=pageMedia(html,page,allowCards);
+ }catch(e){
+  if(!eligible||!e.loginPage)throw e;
+  login=true;
+ }
+ if(!eligible||post.blocked||post.cards||post.url||post.track||post.transcript)return post;
+ let embedded;
+ try{embedded=await embeddedPost(page,fetcher,settings)}
+ catch(e){
+  if(post.caption)return post;
+  if(e.status)throw e;
+  stop(login?signIn:fallback);
+ }
+ if(embedded.blocked){
+  if(login)stop(signIn);
+  return post;
+ }
+ if(embedded.caption)post.caption=embedded.caption;
+ if(embedded.url||embedded.track||embedded.transcript)
+  return {...embedded,caption:post.caption};
+ // A login wall alone is never an invitation to fetch restricted material.
+ if(login&&!embedded.identified)stop(signIn);
+ if(!settings.signal.aborted){
+  const result=await reader(code,settings.signal);
+  if(result?.code===code&&Array.isArray(result.urls)){
+   const url=result.urls.slice(0,6).map(allowedMedia).find(Boolean);
+   if(url){
+    post.url=url;
+    if(typeof result.caption==='string'&&result.caption.trim())post.caption=result.caption.trim();
+   }
+  }
+ }
+ if(login&&!post.url&&!post.caption)stop(signIn);
+ return post;
+}
+
 async function publicTranscript(post,fetcher,settings){
  if(post.transcript)return post.transcript;
  if(!post.track)return;
@@ -222,7 +298,7 @@ export function writeVideoWithCaption(res,{bytes,caption}){
   'Cache-Control':'no-store','Cross-Origin-Resource-Policy':'same-origin'});
  res.write(before);res.write(bytes);res.end(after);
 }
-export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards=false,allowTranscript=false,includeVideoCaption=false}={}){
+export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards=false,allowTranscript=false,includeVideoCaption=false,publicReader=null}={}){
  const parsed=parseReferenceLink(raw);
  if(!parsed)stop('인스타그램·유튜브·틱톡의 영상 또는 게시물 주소를 확인하세요.',400);
  if(parsed.platform!=='instagram')return publicInfo(parsed,fetcher);
@@ -230,9 +306,8 @@ export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards
  const settings={redirect:'error',credentials:'omit',signal:AbortSignal.timeout(24000)};
  let caption='',stage='page';
  try{
-  const html=await instagramPage(page,fetcher,settings);
+  const post=await publicPost(page,fetcher,settings,allowCards,publicReader);
   stage='metadata';
-  const post=pageMedia(html,page,allowCards);
   caption=post.caption;
   if(post.cards){
    const result={kind:'cards',caption:allowCaption?(caption||'').slice(0,3000):''};
