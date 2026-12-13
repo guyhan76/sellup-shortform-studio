@@ -1,6 +1,6 @@
 import http from 'node:http';
 import {adapt,extract,extractCards} from './reference.mjs';
-import {fetchReel} from './reel-source.mjs';
+import {fetchReel,writeVideoWithCaption} from './reel-source.mjs';
 import {issueRecovery,validRecovery} from './admin-recovery.mjs';
 import {serveBrand} from './brand-assets.mjs';
 import { initialAdminCredentials } from './admin-config.mjs';
@@ -222,8 +222,11 @@ const server=http.createServer(async(req,res)=>{
     const input=await body(req,isCards||path.endsWith('/extract')?11200000:150000);
     if((await admin()).id!==user.id)fail(403,'로그인을 확인하세요.');
     const result=isPlan?await adapt(input):isCards?await extractCards(input):
-     path.endsWith('/link')?await fetchReel(input.url,fetch,{allowCaption:input.allowCaption===true,allowCards:input.allowCards===true,allowTranscript:input.allowTranscript===true}):await extract(input);
+     path.endsWith('/link')?await fetchReel(input.url,fetch,{allowCaption:input.allowCaption===true,allowCards:input.allowCards===true,allowTranscript:input.allowTranscript===true,includeVideoCaption:input.includeVideoCaption===true}):await extract(input);
     if((await admin()).id!==user.id)fail(403,'로그인을 확인하세요.');
+    if(path.endsWith('/link')&&result.kind==='video'&&Buffer.isBuffer(result.bytes)){
+     writeVideoWithCaption(res,result);return;
+    }
     if(Buffer.isBuffer(result)){
      res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':result.length,'Cache-Control':'no-store','Cross-Origin-Resource-Policy':'same-origin'});
      res.end(result);return;

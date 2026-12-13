@@ -1,4 +1,5 @@
 // Public Instagram media, or publisher metadata for YouTube and TikTok.
+import {randomUUID} from 'node:crypto';
 import {parseReferenceLink,networks,transcriptText} from './public/link-tools.mjs';
 const stop=(message,status=422)=>{throw Object.assign(new Error(message),{status})};
 const fallback='공개 영상을 불러올 수 없습니다. 사용 권한이 있는 영상 파일을 올리거나 원문을 직접 입력하세요.';
@@ -211,7 +212,17 @@ async function publicTranscript(post,fetcher,settings){
   if(/^\uFEFF?WEBVTT(?:\s|$)/.test(raw))return transcriptText(raw,'vtt');
  }catch{} // A missing or malformed optional track must not prevent video preview.
 }
-export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards=false,allowTranscript=false}={}){
+// Send the caption alongside the MP4 without a second fetch or a base64 copy of the video.
+export function writeVideoWithCaption(res,{bytes,caption}){
+ const boundary='studio-'+randomUUID();
+ const before=Buffer.from('--'+boundary+'\r\nContent-Disposition: form-data; name="caption"\r\n\r\n'+caption+
+  '\r\n--'+boundary+'\r\nContent-Disposition: form-data; name="video"; filename="reel.mp4"\r\nContent-Type: video/mp4\r\n\r\n');
+ const after=Buffer.from('\r\n--'+boundary+'--\r\n');
+ res.writeHead(200,{'Content-Type':'multipart/form-data; boundary='+boundary,'Content-Length':before.length+bytes.length+after.length,
+  'Cache-Control':'no-store','Cross-Origin-Resource-Policy':'same-origin'});
+ res.write(before);res.write(bytes);res.end(after);
+}
+export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards=false,allowTranscript=false,includeVideoCaption=false}={}){
  const parsed=parseReferenceLink(raw);
  if(!parsed)stop('인스타그램·유튜브·틱톡의 영상 또는 게시물 주소를 확인하세요.',400);
  if(parsed.platform!=='instagram')return publicInfo(parsed,fetcher);
@@ -240,6 +251,7 @@ export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards
   }
   const bytes=await limited(media,48*1024*1024);
   if(bytes.toString('ascii',4,8)!=='ftyp')stop(fallback);
+  if(includeVideoCaption&&allowCaption&&caption)return {kind:'video',bytes,caption:caption.slice(0,3000)};
   return bytes;
  }catch(e){
   if(allowCaption&&caption)return {kind:'caption',caption:caption.slice(0,3000)};

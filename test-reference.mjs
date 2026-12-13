@@ -1,6 +1,6 @@
 import {parseReferenceLink,transcriptText,stripTimestamps,pastedTranscript} from './public/link-tools.mjs';
 import assert from 'node:assert/strict';
-import {fetchReel,permalink} from './reel-source.mjs';
+import {fetchReel,permalink,writeVideoWithCaption} from './reel-source.mjs';
 import {adapt,extract,extractCards,referenceBrief} from './reference.mjs';
 let n=0;
 const ok=(value,msg)=>{assert.ok(value,msg);console.log('PASS reference',++n,msg)};
@@ -47,6 +47,28 @@ await assert.rejects(lookup(captionDoc,false),e=>e.status===422);
 ok(true,'Explicit opt-in for caption only with post identity');
 const fromPost=await lookup(player({code:'test_clip',caption:{text:'제목과 캡션'}}));
 ok(fromPost.kind==='caption'&&fromPost.caption==='제목과 캡션'&&!fromPost.spoken,'Text is never a video transcript');
+{
+ const caption='컵 고르는 법 🥤\n첫째, 손잡이를 보세요.';
+ const page=player({...item,caption:{text:caption}});
+ const request=async url=>url===link?doc(page):video();
+ const bundle=await fetchReel(link,request,{allowCaption:true,includeVideoCaption:true,allowTranscript:true});
+ assert.equal(bundle.kind,'video');
+ const parts=[];
+ let headers;
+ writeVideoWithCaption({writeHead(status,h){assert.equal(status,200);headers=h},write:b=>parts.push(b),end:b=>parts.push(b)},bundle);
+ const body=Buffer.concat(parts);
+ assert.equal(body.length,headers['Content-Length']);
+ assert.equal(headers['Cache-Control'],'no-store');
+ assert.equal(headers['Cross-Origin-Resource-Policy'],'same-origin');
+ const form=await new Response(body,{headers}).formData();
+ assert.equal(form.get('caption'),caption);
+ assert.equal(form.get('video').type,'video/mp4');
+ assert.deepEqual(await form.get('video').arrayBuffer(),await video().arrayBuffer());
+ ok(true,'Public video and Unicode post caption arrive as separate fields in one response');
+ ok(Buffer.isBuffer(await lookup(page))&&Buffer.isBuffer(await fetchReel(link,request,{includeVideoCaption:true}))&&
+  Buffer.isBuffer(await fetchReel(link,async url=>url===link?doc(player(item)):video(),{includeVideoCaption:true,allowCaption:true})),
+  'Video-only clients, disabled captions and posts without captions retain raw MP4');
+}
 // Instagram may return an author-qualified canonical path. Validate each hop before fetching.
 const moveTo=location=>new Response(null,{status:302,headers:{location}});
 const canonicalPost='https://www.instagram.com/author/p/test_clip/';

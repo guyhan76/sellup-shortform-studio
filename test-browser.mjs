@@ -162,11 +162,12 @@ try{
   ok(await page.locator('h1').innerText()==='기획·대본'&&await page.locator('#reports,#tabs,#basicMode,#refMode,#metricForm').count()===0&&!pageRequests.includes('/api/performance-report')&&!pageRequests.includes('/reports.js'),width+' px top shortcut opens only the planner');
   ok(await page.locator('[data-source]').count()===4&&await page.locator('#openTopic').isHidden()&&await page.locator('#reelUrl').isVisible(),width+' px one source row and no redundant mode switch');
   ok(await page.locator('#reelTextTitle,#reelInput summary').count()===0&&await page.getByText('대본 직접 입력',{exact:true}).count()===1&&
-   await page.locator('#spoken').isHidden()&&await page.locator('#textFile').isHidden()&&await page.locator('#refCaption').isVisible(),width+' px single script entry with no extra disclosure before the caption');
+   await page.locator('#spoken').isHidden()&&await page.locator('#textFile').isHidden()&&await page.locator('#refCaption').isHidden()&&await page.locator('#importDrive').isHidden()&&
+   await page.locator('#addCaption').isHidden()&&await page.locator('#question').count()===0&&await page.locator('#signal').isVisible(),width+' px link starts without duplicate editing, caption, Drive or comment question');
   await page.locator('[data-source=text]').click();
-  ok(await page.locator('#spoken').isVisible()&&await page.locator('#textFile').isVisible()&&await page.locator('#action').isVisible(),width+' px direct script tab opens the editor immediately');
+  ok(await page.locator('#spoken').isVisible()&&await page.locator('#textFile').isVisible()&&await page.locator('#action').isVisible()&&await page.locator('#refCaption').isVisible(),width+' px direct script tab opens the editor immediately');
   await page.locator('[data-source=link]').click();
-  ok(await page.locator('#reelText').isHidden()&&await page.locator('#textImport').isHidden()&&await page.locator('#refCaption').isVisible()&&await fits(page),width+' px returning to link leaves the caption unobstructed');
+  ok(await page.locator('#reelText').isHidden()&&await page.locator('#textImport').isHidden()&&await page.locator('#refCaption').isHidden()&&await page.locator('#importDrive').isHidden()&&await fits(page),width+' px returning to link hides unused inputs');
   await page.locator('[data-source=text]').click();
   await page.locator('#spoken').fill('원본 대사를 유지합니다.');
   await page.locator('#openTopic').click();
@@ -270,7 +271,7 @@ try{
   await el('adaptScript').click();
   ok(!sourcePayload&&await fits(ref),width+' px no generation before consent');
   await el('adaptOK').check();await el('adaptScript').click();await el('refHead').waitFor();
-  ok(sourcePayload.reference.caption==='기존 캡션'&&sourcePayload.reference.slides.includes('첫 장')&&!sourcePayload.clientId&&(await el('refBody').inputValue()).includes('7장'),width+' px card source and target isolated');
+  ok(!('question' in sourcePayload.reference)&&sourcePayload.reference.signal==='댓글'&&sourcePayload.reference.caption==='기존 캡션'&&sourcePayload.reference.slides.includes('첫 장')&&!sourcePayload.clientId&&(await el('refBody').inputValue()).includes('7장'),width+' px card source and target isolated');
   ok(sourcePayload.route==='가상 경로'&&await el('refStyleRow').isHidden()&&await ref.getByText('수치 근거 확인').isVisible(),width+' px card review and route');
   await ref.locator('#alternatives summary').click();
   await ref.locator('#choices button').first().click();
@@ -285,6 +286,9 @@ try{
   ok(await el('sourceNotice').isVisible()&&!await el('spoken').isVisible()&&!await el('textFile').isVisible(),width+' px empty link validation does not reintroduce the manual editor');
   await el('reelUrl').fill('https://www.instagram.com/reel/test_clip/');
   await el('loadReel').click();await ref.getByText('공개 영상 접근 제한').waitFor();
+  ok(await el('refCaption').isHidden()&&await el('addCaption').isVisible(),width+' px unavailable caption only offers an optional action');
+  await el('addCaption').click();
+  ok(await el('refCaption').isEditable()&&await el('addCaption').isHidden(),width+' px optional caption can be supplied once');
   ok(await el('spoken').isVisible()&&!await el('spoken').inputValue(),width+' px inaccessible link offers direct input and no fake transcript');
   ok(await el('fileRow').isVisible()&&await el('openOriginal').getAttribute('href')==='https://www.instagram.com/reel/test_clip/'&&await fits(ref),width+' px link recovery with inline file picker');
   ok(await el('reelGuide').isVisible()&&!await el('switchCards').isVisible()&&await el('videoFileLabel').innerText()==='릴스 영상 · 화면 녹화본 선택',width+' px failed Reel offers an inline recording instead of an album');
@@ -295,7 +299,7 @@ try{
   },{times:1});
   await el('loadReel').click();
   await el('mediaStatus').filter({hasText:'공개 자막을'}).waitFor();
-  ok(await el('spoken').inputValue()==='공개 자막 첫 줄'&&await el('refCaption').inputValue()==='게시물 소개'&&
+  ok(await el('spoken').inputValue()==='공개 자막 첫 줄'&&await el('importDrive').isHidden()&&await el('refCaption').isVisible()&&await el('refCaption').inputValue()==='게시물 소개'&&
     !await el('voice').isChecked()&&!await el('extractOK').isChecked()&&await el('loadReel').innerText()==='영상도 불러오기'&&await fits(ref),width+' px free IG transcript populates speech separately and disables duplicate voice extraction');
   await el('spoken').fill('수정한 대사');
   await ref.route('**/api/reference/link',r=>{
@@ -310,7 +314,7 @@ try{
   await el('reelUrl').fill('https://www.youtube.com/shorts/Ab1_2-34567');
   await el('spoken').waitFor();
   await el('reelUrl').fill('');
-  ok(await el('reelText').isHidden()&&await el('textImport').isHidden()&&await el('refCaption').isVisible(),width+' px clearing unused link removes empty transcript fields');
+  ok(await el('reelText').isHidden()&&await el('textImport').isHidden()&&await el('refCaption').isHidden()&&await el('addCaption').isHidden(),width+' px clearing unused link removes empty transcript fields');
   await el('reelUrl').fill('https://www.instagram.com/reel/test_clip/?share=test');
   await ref.route('**/api/reference/link',r=>r.fulfill({json:{kind:'caption',caption:'비교하면서 고르기'}}),{times:1});
   await el('loadReel').click();await ref.getByText('캡션만으로 각색하기').waitFor();
@@ -368,7 +372,9 @@ try{
   ok(youtubeCalls===3&&await el('spoken').inputValue()==='가상 음성',width+' px permission denial preserves original with no retry');
   await ref.reload();
   await el('reelUrl').fill(tiktok);
-  await el('importDrive').waitFor();
+  ok(await el('importDrive').isHidden()&&await el('refCaption').isHidden(),width+' px pasting a link does not request files or a duplicate caption');
+  await el('loadReel').click();await el('importDrive').waitFor();
+  ok(await el('importDrive').innerText()==='Drive에서 파일 1개 선택',width+' px single-file Drive fallback labeled explicitly');
   ok(!await el('importYouTube').isVisible()&&!await el('youtubeHelp').isVisible(),width+' px YouTube tools hidden on TikTok links');
   const cancelled=await openImport('importDrive');
   await cancelled.locator('#choose:enabled').waitFor();
@@ -388,7 +394,7 @@ try{
   await ref.route('**/api/reference/link',route=>route.fulfill({json:{kind:'metadata',platform:'tiktok',title:'틱톡 문구',url:tiktok}}),{times:1});
   await el('reelUrl').fill('https://vt.tiktok.com/Z1234567/');
   await el('loadReel').click();await el('publicTitle').waitFor();
-  ok(await el('openOriginal').getAttribute('href')===tiktok&&await el('publicTitle').inputValue()==='틱톡 문구',width+' px TikTok short share resolves to original');
+  ok(await el('openOriginal').getAttribute('href')===tiktok&&await el('publicTitle').inputValue()==='틱톡 문구'&&await el('addCaption').isHidden()&&await el('refCaption').isHidden(),width+' px TikTok short share resolves without duplicate post copy');
   const subtitleFile=(name,contents)=>el('textFile').setInputFiles({name,mimeType:'text/plain',buffer:Buffer.from(contents)});
   await subtitleFile('example.srt','1\n00:00:00,000 --> 00:00:01,000\n첫 장면');
   await el('textStatus').filter({hasText:/입력했습니다/}).waitFor();
@@ -478,12 +484,29 @@ try{
   ok(reads===1&&extracted.audio.startsWith('UklG')&&extracted.frames.length>=2&&extracted.frames[0].jpg.startsWith('/9j')&&await el('spoken').inputValue()==='테스트 음성'&&!await el('extractOK').isChecked(),width+' px real WAV and JPEG extraction, mock transcript');
   await ref.reload();
   const reel='https://www.instagram.com/reel/test_clip/';
+  const bundle=new FormData();
+  bundle.append('caption','영상에 딸린 공개 캡션');
+  bundle.append('video',new Blob([movie],{type:'video/webm'}),'sample.webm');
+  const response=new Response(bundle);
+  const bundledBody=Buffer.from(await response.arrayBuffer());
+  await ref.route('**/api/reference/link',r=>{
+   assert.ok(r.request().postDataJSON().includeVideoCaption);
+   return r.fulfill({contentType:response.headers.get('content-type'),body:bundledBody});
+  },{times:1});
+  await el('reelUrl').fill(reel);await el('loadReel').click();await el('refCaption').waitFor({timeout:16000});
+  ok(await el('preview').isVisible()&&await el('refCaption').inputValue()==='영상에 딸린 공개 캡션'&&
+   await el('importDrive').isHidden()&&await el('addCaption').isHidden()&&!await el('spoken').inputValue()&&reads===1&&await fits(ref),
+   width+' px video and editable public caption received together with no transcription request');
+  await el('reelUrl').fill('https://www.instagram.com/reel/other_clip/');
+  ok(await el('refCaption').isHidden()&&!await el('refCaption').inputValue()&&await el('preview').isHidden(),width+' px no previous automatic caption on a different link');
+  await ref.reload();
   await el('reelUrl').fill(reel);
   await el('loadReel').click();await el('reelGuide').waitFor();
   await el('reelFile').setInputFiles({name:'screen.webm',mimeType:'video/webm',buffer:movie});
   await el('extractReel').waitFor({timeout:16000});
   ok(await el('preview').isVisible()&&!await el('reelGuide').isVisible()&&await el('reelUrl').inputValue()===reel&&reads===1&&!await el('extractOK').isChecked()&&await fits(ref),width+' px failed link accepts device recording without charge or losing reference');
   await ref.reload();
+  await ref.locator('[data-source=file]').click();
   driveFormat='video/webm';driveBody=movie;
   const driveMovie=await openImport('importDrive');
   await driveMovie.locator('#choose').click();
@@ -492,10 +515,16 @@ try{
   ok(await el('textFile').isVisible()&&!await el('spoken').isVisible()&&await ref.locator('#reelInput summary').count()===0,width+' px Drive video accepts subtitle files without a manual input menu');
   await subtitleFile('copy.vtt',incoming);await el('textStatus').filter({hasText:/입력했습니다/}).waitFor();
   ok(!await el('voice').isChecked()&&!await el('extractOK').isChecked()&&await el('visual').isChecked()&&await el('spoken').inputValue()==='가상 음성',width+' px importing captions disables duplicate voice transcription');
-  driveBody=Buffer.from('invalid video');
+  driveFormat='text/vtt';driveBody=Buffer.from(incoming.replace('가상 음성','추가 자막'));
+  const driveSubtitles=await openImport('importDrive');
+  ref.once('dialog',dialog=>dialog.accept());
+  await driveSubtitles.locator('#choose').click();await el('mediaStatus').filter({hasText:/Drive 대사/}).waitFor();
+  ok(driveReads===3&&await el('preview').isVisible()&&await el('spoken').inputValue()==='추가 자막'&&
+   !await el('voice').isChecked()&&reads===1,width+' px a separate Drive subtitle selection retains video without a paid request');
+  driveFormat='video/webm';driveBody=Buffer.from('invalid video');
   const invalid=await openImport('importDrive');
   await invalid.locator('#choose').click();await el('mediaStatus').filter({hasText:/영상을 읽을 수 없습니다/}).waitFor({timeout:15000});
-  ok(await el('preview').isVisible()&&await el('spoken').inputValue()==='가상 음성'&&await fits(ref),width+' px invalid replacement retains last video and script');
+  ok(await el('preview').isVisible()&&await el('spoken').inputValue()==='추가 자막'&&await fits(ref),width+' px invalid replacement retains last video and script');
   await ref.reload();
   const images=await ref.evaluate(()=>['여행 전 확인','컵을 접어요','게시물 본문'].map((title,i)=>{
    const c=document.createElement('canvas');c.width=480;c.height=600;
