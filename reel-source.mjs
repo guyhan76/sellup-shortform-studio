@@ -74,6 +74,7 @@ function pageMedia(html,canonical,allowCards,embed=false){
   if(!identified)return {blocked:true};
  }
  let caption='',videoUrl,track,transcript;
+ const versions=new Set();
  if(identified){
   // Only a quoted post excerpt, never site marketing or login copy.
   const desc=decodeMeta(info.get('og:description'));
@@ -131,14 +132,17 @@ function pageMedia(html,canonical,allowCards,embed=false){
      if(cards)return {cards,caption};
     }
     const variants=Array.isArray(item.video_versions)?item.video_versions.slice(0,16):[];
-    const url=[item.video_url,...variants.map(v=>v?.url)].map(allowedMedia).find(Boolean);
-    videoUrl??=url;
+    for(const candidate of [item.video_url,...variants.map(v=>v?.url)]){
+     const url=allowedMedia(candidate);
+     if(url&&versions.size<4)versions.add(url);
+    }
+    videoUrl??=versions.values().next().value;
    }
    for(const child of Object.values(item))if(child&&typeof child==='object'&&stack.length<budget)stack.push(child);
   }
  }
  const unrelated=embed&&!identified&&(otherPost||info.has('og:video')||info.has('og:video:url')||info.has('og:video:secure_url'));
- return {caption,url:videoUrl,track,transcript,identified,blocked:unrelated};
+ return {caption,url:videoUrl,variants:[...versions],track,transcript,identified,blocked:unrelated};
 }
 async function limited(res,max){
  const chunks=[];let n=0;
@@ -275,9 +279,10 @@ async function publicPost(page,fetcher,settings,allowCards,reader){
   let result;
   try{result=await reader(code,settings.signal)}catch{} // An optional reader cannot discard the caption.
   if(result?.code===code&&Array.isArray(result.urls)){
-   const url=result.urls.slice(0,6).map(allowedMedia).find(Boolean);
+   const variants=result.urls.slice(0,6).map(allowedMedia).filter(Boolean);
+   const url=variants[0];
    if(url){
-    post.url=url;
+    post.url=url;post.variants=variants;
     if(typeof result.caption==='string'&&result.caption.trim())post.caption=result.caption.trim();
    }
   }
@@ -298,6 +303,31 @@ async function publicTranscript(post,fetcher,settings){
   if(/^\uFEFF?WEBVTT(?:\s|$)/.test(raw))return transcriptText(raw,'vtt');
  }catch{} // A missing or malformed optional track must not prevent video preview.
 }
+// At most two distinct renditions from the same public item. Try a second
+// only when the first has not been read (expired URL or declared oversize).
+async function readClip(post,fetcher,settings){
+ const max=48*1024*1024;
+ const urls=[...new Set([post.url,...(post.variants||[])].filter(Boolean))].slice(0,2);
+ let issue='missing';
+ for(const url of urls){
+  const media=await fetcher(url,{...settings,headers:{Accept:'video/mp4,application/octet-stream;q=0.8'}});
+  const tooBig=Number(media.headers.get('content-length'))>max;
+  const usable=/^(?:video\/mp4|application\/octet-stream)\b/i.test(media.headers.get('content-type')||'');
+  if(!media.ok||tooBig||!usable){
+   await media.body?.cancel();
+   if(media.status===404||media.status===410){issue='expired';continue}
+   if(media.ok&&tooBig){issue='size';continue}
+   issue=media.status===429?'limit':[401,403].includes(media.status)?'denied':'format';
+   break;
+  }
+  const bytes=await limited(media,max);
+  if(bytes.toString('ascii',4,8)==='ftyp')return bytes;
+  issue='format';break;
+ }
+ if(issue==='size')stop('영상이 너무 큽니다. 파일을 직접 선택하세요.',413);
+ throw Object.assign(Error(fallback),{status:422,issue});
+}
+
 // Send the caption alongside the MP4 without a second fetch or a base64 copy of the video.
 export function writeVideoWithCaption(res,{bytes,caption}){
  const boundary='studio-'+randomUUID();
@@ -328,18 +358,16 @@ export async function fetchReel(raw,fetcher=fetch,{allowCaption=false,allowCards
    const spoken=await publicTranscript(post,fetcher,settings);
    if(spoken)return {kind:'transcript',spoken,caption:allowCaption?(caption||'').slice(0,3000):'',hasVideo:!!post.url};
   }
-  if(!post.url)stop(fallback);
   stage='video';
-  const media=await fetcher(post.url,{...settings,headers:{Accept:'video/mp4'}});
-  if(!media.ok||!/^video\/mp4\b/i.test(media.headers.get('content-type')||'')){
-   await media.body?.cancel();stop(fallback);
-  }
-  const bytes=await limited(media,48*1024*1024);
-  if(bytes.toString('ascii',4,8)!=='ftyp')stop(fallback);
+  const bytes=await readClip(post,fetcher,settings);
   if(includeVideoCaption&&allowCaption&&caption)return {kind:'video',bytes,caption:caption.slice(0,3000)};
   return bytes;
  }catch(e){
-  if(allowCaption&&caption)return {kind:'caption',caption:caption.slice(0,3000)};
+  if(allowCaption&&caption){
+   const result={kind:'caption',caption:caption.slice(0,3000)};
+   if(publicReader&&page.includes('/reel/'))result.mediaIssue=settings.signal.aborted?'timeout':e.status===413?'size':e.issue||'unavailable';
+   return result;
+  }
   if(e.status===413)throw e;
   if(stage==='page'&&e.status===422)throw e;
   if(settings.signal.aborted)stop('인스타그램 응답이 늦습니다. 잠시 후 다시 시도하세요.');

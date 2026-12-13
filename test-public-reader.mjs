@@ -83,12 +83,40 @@ await assert.rejects(request(empty,()=>new Response('',{status:429}),model),/횟
 assert.equal(reads,0);
 pass('Stop on embed throttling');
 const partial=await request(empty,()=>player({...clip,video_url:null}),undefined);
-assert.deepEqual(partial,{kind:'caption',caption:'게시물 문구'});
+assert.deepEqual(partial,{kind:'caption',caption:'게시물 문구',mediaIssue:'missing'});
 pass('Never promote caption to spoken words');
 await assert.rejects(request(empty,empty,{...model,caption:''},()=>new Response('bad',{headers:{'content-type':'video/mp4'}})),e=>e.status===422);
 pass('Extractor media must match MP4 signature');
 await assert.rejects(request(empty,empty,{...model,caption:''},()=>new Response('x',{headers:{'content-type':'video/mp4','content-length':60000000}})),e=>e.status===413);
 pass('Extractor respects MP4 size cap');
+const second='https://sample.cdninstagram.com/alternative.mp4';
+const versions={...clip,video_versions:[{url:media},{url:'https://example.org/no.mp4'},{url:second}]};
+async function readVersions(first,videoUrls=versions){
+ const visits=[];
+ const result=await fetchReel(link,async(url,opts)=>{
+  visits.push(url);
+  if(url===link)return player(videoUrls);
+  assert.equal(opts.redirect,'error');
+  if(url===media)return first();
+  assert.equal(url,second);
+  return new Response(Buffer.from('....ftypisom....'),{headers:{'content-type':'application/octet-stream'}});
+ },{publicReader:async()=>model,allowCaption:true,includeVideoCaption:true});
+ return {result,visits};
+}
+for(const first of [()=>new Response(null,{status:410}),()=>new Response(null,{status:404}),
+ ()=>new Response('x',{headers:{'content-length':60000000,'content-type':'video/mp4'}})]){
+ const {result,visits}=await readVersions(first);
+ assert.deepEqual(visits,[link,media,second]);assert.equal(result.kind,'video');assert.equal(result.caption,'게시물 문구');
+}
+pass('Expired or declared oversized rendition may use one alternate for the same post');
+for(const [status,issue] of [[403,'denied'],[401,'denied'],[429,'limit'],[500,'format']]){
+ const {result,visits}=await readVersions(()=>new Response('never show this',{status}));
+ assert.deepEqual(visits,[link,media]);assert.deepEqual(result,{kind:'caption',caption:'게시물 문구',mediaIssue:issue});
+}
+pass('Never switch rendition after explicit denial, throttling or unexpected response');
+const invalid=await readVersions(()=>new Response('invalid',{headers:{'content-type':'application/octet-stream'}}));
+assert.deepEqual(invalid.visits,[link,media]);assert.equal(invalid.result.mediaIssue,'format');
+pass('Generic binary response still requires MP4 signature');
 await assert.rejects(verifiedWheel(async(url,opts)=>{
  assert.equal(new URL(url).hostname,'files.pythonhosted.org');
  assert.equal(opts.redirect,'error');return new Response('wrong package');
