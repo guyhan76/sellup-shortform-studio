@@ -299,6 +299,7 @@ try{
   await finish(await claim(await get(approved.key)),{fileId:'finalCopy',version:'2'});
   await finish(await claim(pdf),{fileId:'pdfFile',version:'3'});
   const row=(await state(admin)).contents.find(v=>v.id===id);
+  ok(row.reviewHistory.map(h=>h.edition).join(',')==='V2.0,V1.1','Review history uses published editions instead of internal save counts');
   await request(admin,'contents',{...row,stage:'기획',script:'승인본 직접 변경'},409);
   await edit({op:'restore',kind:'script',key:'script-1'});
   ok((await get('script-V3.0')).status==='pending'&&(await portal()).script==='고객 수정 반영 완료'&&(await get(pdf.key)).status==='saved'&&!JSON.stringify([await state(admin),await state(customer)]).includes('approvedFixture'),'Restore makes a private revision without disturbing approval or leaking documents');

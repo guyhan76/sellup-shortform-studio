@@ -104,6 +104,10 @@ export function driveSession(token,network=fetch){
    f=verify(await call(base+'/'+checkId(f.id)+'?fields='+fields,{method:'PATCH',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({contentRestrictions:[{readOnly:true,reason:'고객 승인 대본 보존'}]})}),job);
    if(!locked(f))bad('failed');
+   // A change immediately before locking must not be certified as approved.
+   if(!job.source&&normalize(await exportFile(f.id,'text/plain','text'))!==normalize(job.text))bad('conflict');
+   const check=verify(await file(f.id),job);
+   if(!locked(check)||check.version!==f.version)bad('conflict');
   }
   return {fileId:f.id,version:f.version};
  };

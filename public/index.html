@@ -144,7 +144,7 @@ function docStatus(book,cid){
 }
 function libraryPanel(c){
  const items=data.contents.filter(x=>x.clientId===c.id&&(x.raw||x.reviewUrl||x.final));
- const folders=[['원본 폴더',c.raw],['검수 폴더 · 내부용',c.reviewFolder],['완성본 폴더',c.final]];
+ const folders=[['원본 폴더',c.raw],['수정본 · 검수 폴더 · 내부용',c.reviewFolder],['완성본 폴더',c.final]];
  return `<section class="panel">
  <div class="panel-header"><h2 class="library-title">${e(c.name)}</h2>${button('링크 수정','edit-client','secondary tiny',`data-id="${e(c.id)}"`)}</div>
  <div class="panel-body"><div class="folder-alert">${folderWarning(c)}</div>
@@ -349,7 +349,7 @@ function editClient(cid){
  ${area('브랜드 소개','intro',c.intro)}
  <div class="section-label span2">Google Drive</div>
  <div class="span2">${driveField('내부 원본 폴더 URL','raw',c.raw,'folder')}</div>
- <div class="span2">${driveField('내부 검수 폴더 URL','reviewFolder',c.reviewFolder,'folder')}</div>
+ <div class="span2">${driveField('내부 검수 폴더 URL (수정본)','reviewFolder',c.reviewFolder,'folder')}</div>
  <div class="span2">${driveField('내부 완성본 폴더 URL','final',c.final,'folder')}</div>
  <div class="span2 folder-alert" id="folder-alert" role="status"></div>
  </div><p class="small muted">폴더는 관리자만 볼 수 있습니다. 개별 영상만 고객 이메일에 뷰어로 공유하세요.</p>`,async f=>{
@@ -503,7 +503,7 @@ function editContent(cid){if(!data.clients.length){toast('거래처를 먼저 �
  if(c.progress?.scriptSealed)for(const k of ['title','hook','script','caption'])form.elements.namedItem(k).readOnly=true;
  form.elements.shared.onchange=()=>{form.querySelector('.share-options').hidden=!form.elements.shared.checked};}
 function editEvent(eid){if(!data.clients.length){toast('거래처를 먼저 등록하세요.');navigate('clients');return}const v=data.events.find(x=>x.id===eid)||{id:id(),clientId:data.clients[0].id,date:today,type:eventTypes[0]};modal(eid?'일정 수정':'새 일정 등록',`<div class="form-grid"><div class="span2">${field('일정 제목','title',v.title,'text','required maxlength="200"')}</div><label>거래처<select name="clientId" required ${eid?'disabled':''}>${clientOpts(v.clientId)}</select>${eid?`<input type="hidden" name="clientId" value="${e(v.clientId)}">`:''}</label><label>일정 종류<select name="type">${opts(eventTypes,v.type)}</select></label>${field('날짜','date',v.date,'date','required')}${field('시간','time',v.time,'time')}${check('고객에게 일정 공유','shared',v.shared)}</div>`,f=>save('events',{...v,...f,shared:f.shared==='on'}))}
-function historyMarkup(c){return `<div class="stack">${(c.reviewHistory||[]).map(h=>`<div class="reviewnote"><div class="row">${h.kind?'<strong>'+e(versionName(h.kind,h.n))+'</strong>':''}${tag(h.decision==='approve'?'승인':'수정 요청')}<span class="small muted">${e(new Date(h.ts).toLocaleString('ko-KR'))}</span></div>${h.feedback?`<p>${e(h.feedback)}</p>`:''}</div>`).join('')||'<p class="small muted">등록된 검수 이력이 없습니다.</p>'}</div>`}
+function historyMarkup(c){return `<div class="stack">${(c.reviewHistory||[]).map(h=>`<div class="reviewnote"><div class="row">${h.kind?'<strong>'+e(h.edition?'대본 '+h.edition:versionName(h.kind,h.n))+'</strong>':''}${tag(h.decision==='approve'?'승인':'수정 요청')}<span class="small muted">${e(new Date(h.ts).toLocaleString('ko-KR'))}</span></div>${h.feedback?`<p>${e(h.feedback)}</p>`:''}</div>`).join('')||'<p class="small muted">등록된 검수 이력이 없습니다.</p>'}</div>`}
 async function copy(s){try{await navigator.clipboard.writeText(s);toast('링크를 복사했습니다.')}catch{const input=$('#dlg input[readonly]');if(input){input.focus();input.select();toast('선택된 링크를 복사하세요.')}else toast('복사하지 못했습니다.')}}
 function exportData(){const blob=new Blob([JSON.stringify({clients:data.clients,contents:data.contents,events:data.events,contracts:data.contracts||[],payments:data.payments||[]},null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='sellup-shortform-'+today+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 $('#dlg').addEventListener('close',()=>{if($('#dlg').open)return;pickerRequest=null;if(pickerWindow&&!pickerWindow.closed)pickerWindow.close();$('#dlg').innerHTML=''});

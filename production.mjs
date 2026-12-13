@@ -135,13 +135,17 @@ export function decisionFor(c,version,decision,feedback,ts){
 export function summary(c,admin,version,history){
  const b=init(c,version);
  const byVersion=new Map(b.rounds.map(r=>[r.version,r]));
+ const editions=scriptEditions(b);
  for(const h of history){
   const r=byVersion.get(h.version);
-  if(r){h.kind=r.kind;h.n=entry(b,r.key)?.n}
+  if(r){
+   h.kind=r.kind;h.n=entry(b,r.key)?.n;
+   if(r.kind==='script')h.edition=editions.get(r.key)?.edition;
+  }
  }
  const r=byVersion.get(version);
  const result={reviewKind:r?.kind||'',reviewNumber:r?entry(b,r.key)?.n:null};
- const edition=scriptEditions(b).get(b.active.script);
+ const edition=editions.get(b.active.script);
  if(edition){
   result.scriptEdition=edition.edition;
   if(admin)result.scriptSealed=edition.sealed||!!b.rounds.find(r=>r.kind==='script');
@@ -195,7 +199,7 @@ export function changeBook(c,f,version,{txt,url,select,assert}){
    if(f.change==='correction'&&!previous?.sealed)conflict('공유 전 대본은 같은 버전에서 수정하세요.');
    meta.change=previous?.sealed&&f.change==='correction'?'correction':previous?.sealed?'revision':'edit';
    const key=add(b,kind,s,ts,meta);
-   if(!c.shared&&c.stage==='기획'&&!b.rounds.length&&!b.versions.some(x=>x.kind==='script'&&x.sharedOnce)){
+   if(!c.shared&&['기획','촬영','편집'].includes(c.stage)&&!b.rounds.length&&!b.active.video&&!b.versions.some(x=>x.kind==='script'&&x.sharedOnce)){
     Object.assign(c,s);b.active.script=key;c.reviewVersion=randomUUID();
    }
   }else{
