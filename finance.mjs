@@ -1,3 +1,5 @@
+import {calculateStatement} from './public/statement-math.mjs';
+import {publicSummary} from './statements.mjs';
 // Monthly contracts and an append-only manual receipt ledger. No payment processing.
 const integer=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 const idOK=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,100}$/.test(v);
@@ -25,7 +27,7 @@ export async function financeState(db,u,contents){
  const admin=u.role==='admin',contracts=await readRows(db,'contracts',admin?null:u.clientId),payments=await readRows(db,'payments',admin?null:u.clientId);
  // Customer totals count only content actually shared with that customer; internal ledger never leaves server.
  const summaries=contracts.filter(c=>admin||c.shared).map(c=>summarizeContract(c,payments,contents));
- return {contracts:admin?summaries:summaries.map(({id,clientId,month,quota,amount,due,paid,balance,delivered,remaining,excess,status,shared})=>({id,clientId,month,quota,amount,due,paid,balance,delivered,remaining,excess,status,shared})),payments:admin?payments:[]};
+ return {contracts:admin?summaries.map(publicSummary):summaries.map(({id,clientId,month,quota,amount,due,paid,balance,delivered,remaining,excess,status,shared})=>({id,clientId,month,quota,amount,due,paid,balance,delivered,remaining,excess,status,shared})),payments:admin?payments:[]};
 }
 export async function financeAction(db,action,f,u,audit){
  assert(u.role==='admin','관리자 권한이 필요합니다.',403);
@@ -40,8 +42,16 @@ export async function financeAction(db,action,f,u,audit){
   assert(!contractDate||dateOK(contractDate),'계약일을 확인하세요.');
   const agreementNo=text(f.agreementNo??old?.agreementNo,80).normalize('NFC');
   const c={id:f.id,clientId:f.clientId,month:f.month,quota:f.quota,amount:f.amount,due:f.due,shared:f.shared,note:text(f.note,2000),contractDate,agreementNo};
+  if(f.breakdown!==undefined){
+   c.breakdown=calculateStatement(f.breakdown);
+   assert(c.breakdown.amount===f.amount,'합계액이 품목 계산과 일치하지 않습니다. 금액을 다시 확인하세요.',409);
+  }else if(old?.breakdown){
+   assert(old.amount===f.amount,'품목이 있는 계약은 단가와 수량을 함께 수정하세요.',409);
+   c.breakdown=old.breakdown;
+  }
+  if(old?.issuedStatements)c.issuedStatements=old.issuedStatements;
   const ledger=await readRows(db,'payments',f.clientId);assert(summarizeContract(c,ledger,[]).balance>=0,'입금 합계보다 낮은 계약 금액으로 변경할 수 없습니다.',409);
-  await db.prepare('INSERT INTO contracts(id,client_id,month,payload,created) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run(c.id,c.clientId,c.month,JSON.stringify(c),Date.now());await audit(u,old?'update_contract':'create_contract',c.id);return c;
+  await db.prepare('INSERT INTO contracts(id,client_id,month,payload,created) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload').run(c.id,c.clientId,c.month,JSON.stringify(c),Date.now());await audit(u,old?'update_contract':'create_contract',c.id);return publicSummary(c);
  }
  assert(idOK(f.contractId),'계약을 선택하세요.');const cr=await db.prepare('SELECT payload FROM contracts WHERE id=?').get(f.contractId);assert(cr,'계약을 찾을 수 없습니다.',404);const c=load(cr);
  const existing=await db.prepare('SELECT payload FROM payments WHERE id=?').get(f.id);const ledger=await readRows(db,'payments',c.clientId);

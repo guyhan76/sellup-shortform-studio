@@ -20,9 +20,9 @@ const ledgerMath=(()=>{
     sales:c.team?.sales||'',manager:c.team?.manager||'',contactName:c.contactName||'',phone:c.contactPhone||c.companyPhone||'',
     memo:c.clientMemo||'',files:Object.values(c.fileCounts||{}).reduce((a,b)=>a+b,0),
     first:c.firstContractOn||'',last:c.firstContractOn||'',clients:1,agreements:new Set(),
-    contracts:0,months:0,billed:0,paid:0,balance:0,units:0,unlinked:0,contentCount:0,delivered:0,reviews:0,
+    contracts:0,months:0,billed:0,supply:0,vat:0,issued:0,paid:0,balance:0,units:0,unlinked:0,contentCount:0,delivered:0,reviews:0,
     searchable:[c.name,c.managementNo,c.industry,c.businessType,c.specialty,c.contactName,c.contactPhone,c.companyPhone,
-     c.companyAddress,c.email,c.taxInvoiceEmail,c.kakaoId,c.target,c.clientMemo,c.team?.sales,c.team?.manager]};
+     c.companyAddress,c.businessNo,c.representative,c.email,c.taxInvoiceEmail,c.kakaoId,c.target,c.clientMemo,c.team?.sales,c.team?.manager]};
    entries.set(c.id,row);
   }
   for(const contract of state.contracts||[]){
@@ -39,6 +39,9 @@ const ledgerMath=(()=>{
    row.months++;
    row.units+=contract.quota;
    row.billed+=contract.amount;
+   row.issued+=contract.statementCount||0;
+   if(!contract.breakdown)row.supply=row.vat='';
+   else if(row.supply!==''){row.supply+=contract.breakdown.supply;row.vat+=contract.breakdown.vat}
    row.paid+=contract.paid;
    row.balance+=contract.balance;
   }
