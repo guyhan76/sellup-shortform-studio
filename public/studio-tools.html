@@ -25,7 +25,7 @@
 #stages li[aria-current=step]{border-color:#ed741b;color:#15171a}
 #reference .panel{padding:clamp(16px,4vw,32px);border-radius:20px}
 #linkRow{margin-top:18px}
-#reference .panel>label,#reference .grid,#reference details,#reelInput,#reference details label,#previewBox .row{margin:18px 0}
+#reference .panel>label,#reference .grid,#reference details,#reelInput,#reference details label,#reelText label,#textImport,#previewBox .row{margin:18px 0}
 #reference h2{font-size:21px;letter-spacing:-.035em}
 .split h2{margin:0}
 #reference summary{cursor:pointer;font-size:14px;font-weight:650;padding:10px 0}
@@ -156,17 +156,18 @@ main{max-width:890px}
     <label class="check"><input type="checkbox" id="extractOK"><span id="extractInfo"></span></label>
     <button class="primary" id="extractReel">레퍼런스 대본 추출</button>
    </div>
-   <details id="reelText">
-    <summary id="reelTextTitle">대본 직접 입력 · 수정</summary>
+   <div id="textImport" hidden>
      <label class="upload">자막·대본 파일 불러오기<input type="file" id="textFile" accept=".srt,.vtt,.txt"></label>
      <p class="muted">SRT · VTT · TXT 파일은 이 기기에서 읽습니다.</p>
      <p role="status" id="textStatus"></p>
+   </div>
+   <div id="reelText" hidden>
     <label>음성 대사<textarea id="spoken" maxlength="9000" rows="5" placeholder="대사를 적거나 시간 표시가 있는 자막을 붙여넣으세요."></textarea></label>
     <button type="button" id="cleanTimes" hidden>대사 시간 표시 정리</button>
     <button type="button" id="undoText" hidden>대사 되돌리기</button>
     <label>화면 자막<textarea id="subtitle" maxlength="5000" placeholder="첫 화면의 제목과 주요 자막"></textarea></label>
     <label>동작·장면 전환<textarea id="action" maxlength="3500" placeholder="예) 항목이 뜰 때마다 손으로 O 또는 X 표시"></textarea></label>
-   </details>
+   </div>
   </div>
   <section id="cardInput" hidden aria-label="카드뉴스 원본">
    <div class="grid">

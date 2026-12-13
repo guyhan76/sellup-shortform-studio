@@ -35,7 +35,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   frame.src='https://www.tiktok.com/player/v1/'+id+'?autoplay=0&description=1&closed_caption=1';
   $('watchBox').replaceChildren(frame);
   say('watchTikTok','플레이어 닫기');$('watchTikTok').setAttribute('aria-expanded','true');
-  $('reelText').open=true;
+  showTranscript();
  };
  function showStep(n){
   stopPlayer();
@@ -185,11 +185,17 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   });
  };
 
+ const hasTranscript=()=>['spoken','subtitle','action'].some(val);
+ function showTranscript(visible=true){
+  toggle('reelText',visible);
+  toggle('textImport',visible||!!media);
+ }
  function clearVideo(){
   video.pause();video.removeAttribute('src');video.load();
   if(mediaURL)URL.revokeObjectURL(mediaURL);
   media=null;mediaURL='';$('reelFile').value='';$('extractOK').checked=false;
   toggle('previewBox',false);say('mediaStatus','');
+  showTranscript(src==='text'||hasTranscript());
  }
  function wipe(){
   clearVideo();
@@ -211,9 +217,8 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   for(const k of clear)$(k).value='';
   loadedUrl=loadedPlatform='';stale=false;toggle('publicInfo',false);
   $('textFile').value='';resetTextStatus();
-  say('reelTextTitle',kind==='text'?'대본 내용':'대본 직접 입력 · 수정');
   $('voice').checked=true;cost();
-  $('reelText').open=kind==='text';src=kind;updateLink();updateNext();
+  src=kind;showTranscript(kind==='text');updateLink();updateNext();
   for(const b of panel.querySelectorAll('[data-source]'))b.setAttribute('aria-pressed',String(b.dataset.source===kind));
   toggle('openTopic',kind==='text');
   toggle('fileRow',kind==='file');toggle('linkRow',kind==='cards'||kind==='link');toggle('switchCards',false);
@@ -249,7 +254,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   toggle('fileRow',src!=='cards'&&!media);
   toggle('switchCards',ig&&!reel);
   recovery(reel&&!media);
-  $('reelText').open=true;
+  showTranscript(src!=='cards'&&(!!p||hasTranscript()));
  }
  function updateLink(){
   recovery(false);say('loadReel','원본 불러오기');
@@ -269,7 +274,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   if(next&&next.url===loadedUrl)return;
   resetTextStatus();
   if(media)clearVideo();
-  if(src==='link'&&next?.platform==='youtube')$('reelText').open=true;
+  showTranscript(src==='link'&&(next?.platform==='youtube'||hasTranscript()));
   if((loadedUrl||next)&&hasCopy())stale=true;
   loadedUrl=loadedPlatform='';$('publicTitle').value='';toggle('publicInfo',false);
   say('mediaStatus','');toggle('fileRow',false);toggle('switchCards',false);
@@ -281,7 +286,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
  }
  function replaceText(text,before=$('spoken').value){
   undoText=before;toggle('undoText',before!==text);
-  $('spoken').value=text;$('reelText').open=true;
+  $('spoken').value=text;showTranscript();
   $('extractOK').checked=$('adaptOK').checked=false;
   updateNext();say('sourceNotice','');
  }
@@ -404,7 +409,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    if(!candidate.videoWidth||!Number.isFinite(candidate.duration)||candidate.duration<=0||candidate.duration>180)
     reason('재생 가능한 3분 이하 영상을 선택하세요.');
    if(candidate.videoWidth*candidate.videoHeight>10000000)reason('해상도를 낮춘 뒤 다시 선택하세요.');
-   const hasNotes=['spoken','action','subtitle'].some(val);
+   const hasNotes=hasTranscript();
    const keep=hasNotes&&!media;
    if(hasNotes&&!confirm(keep?'기존 대사와 화면 기록에 해당하는 영상인가요? 기존 원문을 유지합니다.':'기존 대사와 화면 기록을 지우고 새 영상을 사용할까요?')){
     say('mediaStatus','기존 입력을 유지했습니다.');return false;
@@ -418,7 +423,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    }
    if(keep&&val('spoken'))$('voice').checked=false;
    say('videoMeta',Math.ceil(video.duration)+'초 · '+(blob.size/1048576).toFixed(1)+'MB');
-   toggle('previewBox',true);cost();updateNext();say('mediaStatus',available?'':'AI 설정을 확인하거나 대본을 직접 입력하세요.');
+   toggle('previewBox',true);showTranscript(keep);cost();updateNext();say('mediaStatus',available?'':'AI 설정을 확인하거나 대본을 직접 입력하세요.');
    return true;
   }finally{
    $('reelFile').value='';
@@ -456,7 +461,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
      $('reelUrl').value=loadedUrl;updateLink();$('publicTitle').value=linkOnly?'':data.title;
      say('titleLabel',p.platform==='youtube'?'유튜브 영상 제목':'틱톡 게시 문구');
      toggle('publicInfo',!linkOnly);toggle('fileRow',!media);toggle('switchCards',false);
-     $('reelText').open=true;updateNext();say('sourceNotice','');
+     showTranscript();updateNext();say('sourceNotice','');
      if(linkOnly)return say('mediaStatus','공개 문구가 없습니다. 영상을 보며 대사를 적거나 영상·자막 파일을 선택하세요.');
      say('mediaStatus',(p.platform==='youtube'?'제목':'게시 문구')+'만 불러왔습니다. 대사는 영상이나 자막 파일로 추가하세요.');
      return;
@@ -572,7 +577,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
    say('mediaStatus','원문 추출 중…');
    const r=await api('reference/extract',body);
    for(const k of ['spoken','subtitle','action'])if(typeof r[k]==='string')$(k).value=r[k];
-   $('reelText').open=true;updateNext();
+   showTranscript();updateNext();
    if(r.spoken)resetTextStatus();
    say('mediaStatus',[...r.warnings,'추출한 원문을 확인하고 수정하세요.',body.frames?'화면은 '+body.frames.length+'개 시점만 확인했습니다.':''].filter(Boolean).join('\n'));
   });
@@ -607,7 +612,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   stale=false;
   const snippet=r.kind==='metadata'?r.publicTitle:r.kind==='caption'?r.caption:r.slides||r.scenes||r.spoken||r.subtitle||r.action;
   if(!snippet){
-   if(src!=='cards')$('reelText').open=true;
+   if(src==='text'||media||(src==='link'&&parseReferenceLink(val('reelUrl'))))showTranscript();
    return say('sourceNotice',src==='cards'?'사진 문구·설명을 추출하거나 직접 입력하세요.':'대사를 추출하거나 대사·자막·동작 또는 게시물 캡션을 입력하세요.');
   }
   say('sourceNotice','');video.pause();
