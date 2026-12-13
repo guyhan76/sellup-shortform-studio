@@ -63,7 +63,7 @@ function ruleAction(b){
   예약:item+' 예약 시 원하는 날짜를 선택해 주세요.',
   댓글:keyword?'댓글에 ‘'+keyword+'’ 남겨 주세요.':item+' 관련 질문을 댓글로 남겨 주세요.',
   DM:item+' 관련 질문을 DM으로 보내 주세요.',
-  저장:'다음에 '+item+' 비교할 때 보도록 지금 저장해 두세요.',
+  저장:'다음에 '+item+' 다시 볼 수 있게 이 영상을 저장해 두세요.',
   팔로우:item+' 소식을 이어 보려면 팔로우해 주세요.'
  }[b.goal];
  return (b.goal!=='댓글'&&keyword?keyword+' · ':'')+next;
@@ -89,8 +89,20 @@ function cardCandidates(b){
  const recommended=headlines.reduce((best,h,i)=>score(h)>score(headlines[best])?i:best,0);
  return {headlines,recommended};
 }
-// A free outline uses one real demonstration cut, never invented performance data.
-function ruleHooks(b){
+// A list promises only distinct, explicitly supplied items. For an unstructured
+// brief, the outline demonstrates the single stated benefit as one criterion.
+function evidenceItems(evidence){
+ const value=evidence.trim();
+ if(!value)return [];
+ const listed=value.split(/\r?\n|[·•]|(?<!\d),(?!\d)/).map(s=>s.replace(/^\s*(?:[-*]|\d+[.)])\s*/,'').trim()).filter(Boolean);
+ const pair=value.match(/^([가-힣A-Za-z ]{2,15}?)(?:와|과)\s+([가-힣A-Za-z ]{2,15}?)(?:을|를)\s+/u);
+ const items=listed.length>1?listed:pair?pair.slice(1):[];
+ if(!/[\n·•]/.test(value)&&listed.length>1&&items.some(x=>x.includes(' ')&&x.split(/\s+/).length>3))return [];
+ if(items.length<2||items.length>8||items.some(x=>x.length>60))return [];
+ const seen=new Set(items.map(x=>x.replace(/[^\p{L}\p{N}]/gu,'').toLowerCase()));
+ return seen.size===items.length&&!seen.has('')?items:[];
+}
+function ruleHooks(b,items){
  const phrase=(source,budget,fallback)=>{
   const words=source.trim().split(/[\s,.!?·]+/).filter(Boolean);
   let chosen='';
@@ -102,12 +114,15 @@ function ruleHooks(b){
  };
  const concern=phrase(b.problem,5,'').replace(/(?:은|는|이|가|을|를|에|에서|도|만|부터)$/,'');
  const audience=b.target?phrase(b.target,5,'첫 사용자'):concern.length>=2?concern:'첫 사용자';
- const gain=phrase(b.benefit,5,'사용 차이').replace(/(?:을|를|에)$/,'')||'사용 차이';
- const headlines=['확인','비교','볼까요?'].map((verb,i)=>{
-  const parts={audience,gain,number:'1컷',verb};
-  const text=[audience+' '+gain+' 1컷 확인',audience+'? 1컷 '+gain+' 비교',audience+' '+gain+' 1컷 볼까요?'][i];
+ const core=b.benefit.replace(/\s+(?:확인|비교|체크|점검|계산|찾기)$/,'').trim();
+ const gain=phrase(core,5,'선택 기준').replace(/(?:을|를|에)$/,'')||'선택 기준';
+ const number=items.length?items.length+'개':'1가지';
+ const verbList=items.length?['찾기','체크','확인']:['확인','체크','보기'];
+ const headlines=verbList.map((verb,i)=>{
+  const parts={audience,gain,number,verb};
+  const text=[audience+', '+gain+' '+number+' '+verb,audience+'? '+gain+' '+number+' '+verb,audience+' '+gain+' '+number+'만 '+verb][i];
   return {parts,text,empathy:i===0&&/[?？요]/.test(b.problem)?5:4,benefit:5,curiosity:i===2?5:4,
-   reason:['불편을 겪는 사람이 얻는 이익을 짚습니다.','한 장면에서 달라지는 점을 비교합니다.','시연 결과를 먼저 궁금하게 합니다.'][i]};
+   reason:['시청자가 얻게 될 정보를 바로 보여줍니다.','내 상황인지 먼저 떠올리게 합니다.','지금 확인할 범위를 좁혀 줍니다.'][i]};
  });
  return {headlines,recommended:0};
 }
@@ -115,19 +130,25 @@ export function rulePlan(b){
  const target=b.target||'해당 고민을 겪는 잠재 고객 (제안 타겟)';
  const card=b.format==='cardnews';
  const cta=card?(b.offer?b.offer+' · ':'')+action(b):ruleAction(b);
- const {headlines,recommended}=card?cardCandidates(b):ruleHooks(b),hook=headlines[recommended].text;
+ const items=card?[]:evidenceItems(b.evidence);
+ const {headlines,recommended}=card?cardCandidates(b):ruleHooks(b,items),hook=headlines[recommended].text;
  const shots=[
   ['첫 화면에 고민이 드러나는 순간을 크게 담습니다.','인사 없이 바로 시작하고 첫 문장을 화면 중앙에 배치합니다.'],
   ['불편이 생긴 상황을 손동작이나 표정으로 보여 줍니다.','시선이 머무는 부분으로 화면을 좁힙니다.'],
   [b.evidence?'확인된 근거가 보이는 지점에서 잠시 멈춥니다.':'실제 과정을 촬영하고 확인할 수 없는 수치는 빼세요.','설명과 실제 동작의 순서를 맞춥니다.'],
   ['마지막 장면에 행동 한 가지만 남깁니다.','자막이 하단 버튼과 겹치지 않게 배치합니다.']
  ];
- const problem=b.problem,solution=b.benefit+(b.evidence?'\n'+b.evidence:'');
+ const problem=b.problem;
  const gain=headlines[recommended].parts?.gain;
- const intro=card?hook:[gain+', 어떻게 가능할까요?',gain+', 차이가 보이나요?'].find(x=>x!==problem);
- const bridge='그래서 ‘'+b.topic+'’부터 살펴볼게요.';
+ const cost=/비용|지출|요금|가격|예산|견적/.test(b.benefit);
+ const intro=card?hook:[cost?'이 금액이 전부일까요?':gain+', 뭐가 다를까요?', '어디서 차이가 날까요?'].find(x=>x!==problem);
+ const bridge='‘'+b.topic+'’에서 '+(items.length?items.length+'개 항목을':'한 가지만')+' 볼게요.';
+ const solution=card?b.benefit+(b.evidence?'\n'+b.evidence:''):
+  b.evidence||(/(?:요|다|죠|까)[.!?]?$/.test(b.benefit)?b.benefit:'여기서 확인할 건 ‘'+b.benefit+'’입니다.');
+ const proof=items.length&&items.join(' · ').length<=36?items.join(' · '):b.benefit;
  const dialogue=card?[hook,problem,solution,cta]:[intro,problem,bridge,solution,cta];
- const subtitles=card?[hook,problem,b.benefit,b.goal]:[hook,problem,b.topic,b.benefit,b.goal];
+ const subtitles=card?[hook,problem,b.benefit,b.goal]:[hook,problem,b.topic,proof,b.goal];
+ if(items.length)shots[2][0]='입력한 '+items.length+'개 항목을 순서대로 가리키며 차이를 보여 줍니다.';
  if(!card)shots.splice(2,0,['고민을 해결할 상품이나 서비스를 처음 보여 줍니다.','불편한 상황과 같은 구도를 유지합니다.']);
  const scenes=timing(b.duration,b.format).map((s,i)=>({
   ...s,dialogue:dialogue[i],subtitle:subtitles[i],direction:shots[i][0],edit:shots[i][1]
