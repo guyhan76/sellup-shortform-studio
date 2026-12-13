@@ -145,7 +145,7 @@ function slipPaper(s,copy,draft){
   const parties=[d?.supplier,d?.recipient];
   const extended=parties.some(p=>p&&(p.name.length>28||p.address.length>64||p.industry.length>16||p.businessType.length>16||p.representative.length>12));
   return `<article class="sl-paper${extended?' sl-dense':''}">
-   <header class="sl-head"><div><b>${draft?'미리보기 · 미발급':s?.older?'이전 발급본':copy}</b><h1>거래명세서</h1></div>
+   <header class="sl-head"><div><b>${draft?'미리보기 · 미발급':s?.older?'이전 발급본 · '+copy:copy}</b><h1>거래명세서</h1></div>
     <div class="sl-meta"><div>명세서 번호 <b>${e(s?.no||'　　　　　　　　　')}</b></div><div>발급일　${e(d?.issueDate||'　　　 년　 월　 일')}</div>
     <div>거래일　${e(d?.tradeDate||'　　　 년　 월　 일')}</div></div></header>
    <div class="sl-to"><strong>${e(d?.recipient.name||'　　　　　　　　　')} 귀중</strong><span>${d?e(d.month)+' 거래분':''}${d?.agreementNo?'　계약번호 '+e(d.agreementNo):''}</span></div>
@@ -158,9 +158,21 @@ function slipPaper(s,copy,draft){
    <div class="sl-summary"><div>공급가액<b>${b?money(b.supply):'　　　원'}</b></div><div>부가세<b>${b?money(b.vat):'　　　원'}</b></div><div>총 합계액<b>${total}</b></div></div>
    <div class="sl-notes"><b>비고</b><span>${e(d?.remarks)}</span></div>
    <div class="sl-sign"><div>공급자 확인　　　　　　　　 (인)</div><div>인수자 확인　　　　　　　　 (인)</div></div>
-   <footer><span>${e(d?.supplier.name)}　·　거래 내역 확인용　·　세금계산서 별도</span><b>${n+1} / ${count}</b></footer>
+   <footer><span>${d?e(d.supplier.name)+'　·　':''}거래 내역 확인용　·　세금계산서 별도</span><b>${n+1} / ${count}</b></footer>
   </article>`;
  }).join('');
+}
+// Use the actual rendered Korean font metrics. Long party names and item
+// descriptions must stay on their own sheet, including multi-page copies.
+function fitSlipPages(){
+ const pages=$('#sl-pages');
+ if(!pages)return;
+ for(const sheet of pages.children){
+  const height=sheet.offsetHeight,width=sheet.offsetWidth;
+  if(!height||!width)continue;
+  const scale=Math.min(1,width*293/210/height);
+  sheet.style.setProperty('--sl-print-zoom',String(scale));
+ }
 }
 function showSlip(s,pending=null){
  const draw=copy=>slipPaper(s,copy,!!pending);
@@ -172,6 +184,8 @@ function showSlip(s,pending=null){
  <div id="sl-status" role="status">${pending?'발급 후에는 원본을 보관합니다. 고객에게 자동 발송되지 않습니다.':s?.older?'이전 발급본입니다. 최근 발급 내역을 확인하세요.':'A4 세로 · 인쇄 설정에서 머리글과 바닥글을 꺼 주세요.'}</div>
  <div class="sl-scroll"><div id="sl-pages">${draw(initial)}</div></div></div>`;
  window.scrollTo(0,0);
+ fitSlipPages();
+ document.fonts?.ready.then(fitSlipPages);
  $('#sl-back').onclick=()=>{render();window.scrollTo(0,0)};
  if(pending){
   const {c,draft,fields}=pending;
@@ -190,7 +204,7 @@ function showSlip(s,pending=null){
    }
   };
  }else{
-  $('#sl-copy').onchange=ev=>{$('#sl-pages').innerHTML=draw(ev.target.value)};
+  $('#sl-copy').onchange=ev=>{$('#sl-pages').innerHTML=draw(ev.target.value);fitSlipPages()};
   $('#sl-print').onclick=()=>{
    const title=document.title;
    document.title='거래명세서_'+(s?.no||'빈서식')+'_'+$('#sl-copy').value;

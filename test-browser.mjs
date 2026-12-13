@@ -256,11 +256,11 @@ try{
    await page.locator('#sl-print').waitFor();
    const paper=await page.locator('.sl-paper').innerText();
    ok(paper.includes('예시 '+width)&&paper.includes('공급받는 자 보관용')&&paper.includes('인쇄 전 검토 <서식>')&&!paper.includes('내부 영업 기록'),width+' px issued copy includes public notes only');
-   const verifyA4=async()=>{
+   const verifyA4=async(expected=1)=>{
     await page.emulateMedia({media:'print'});
     const bytes=await page.pdf({preferCSSPageSize:true,printBackground:true});
     const pages=(bytes.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length;
-    ok(pages===1&&bytes.subarray(0,4).toString()==='%PDF'&&!await page.locator('#sl-print').isVisible(),width+' px A4 single-page PDF without controls ('+pages+' pages)');
+    ok(pages===expected&&bytes.subarray(0,4).toString()==='%PDF'&&!await page.locator('#sl-print').isVisible(),width+' px A4 PDF without controls ('+pages+' pages)');
     await page.emulateMedia({media:'screen'});
    };
    await verifyA4();
@@ -272,6 +272,27 @@ try{
    await page.locator('#sl-print').waitFor();
    ok((await page.locator('.sl-paper').innerText())===paper,width+' px issued statement reopens unchanged');
    await page.locator('#sl-back').click();
+   if(width===1280){
+    await card.locator('[data-action="edit-contract"]').click();
+    for(let line=1;line<=6;line++){
+     await page.locator('#bill-add').click();
+     await page.locator('[data-bill="label"]').last().fill('기획촬영편집'.repeat(8));
+     await page.locator('[data-bill="size"]').last().fill('세로영상'.repeat(5));
+     await page.locator('[data-bill="price"]').last().fill(String(11000*line));
+    }
+    await page.locator('#modal-form button[type=submit]').click();
+    await page.locator('dialog').waitFor({state:'hidden'});
+    ok((await card.innerText()).includes('계약이 발급 후 변경'),width+' px post-issue charge edit flagged');
+    await card.locator('[data-slip=draft]').click();
+    await field('recipient_address').fill('거래처사업장'.repeat(50));
+    await field('remarks').fill('표준서식검증'.repeat(30));
+    await page.locator('#modal-form button[type=submit]').click();
+    await page.locator('#sl-confirm').click();
+    await page.locator('#sl-print').waitFor();
+    ok((await page.locator('.sl-paper').count())===2&&await page.getByText('2 / 2',{exact:true}).isVisible(),'Seven items repeat document number, party details and total on two sheets');
+    await verifyA4(2);
+    await page.locator('#sl-back').click();
+   }
    await page.locator('[data-slip=blank]').click();
    ok(!(await page.locator('.sl-paper').innerText()).includes('예시 '+width),width+' px blank form excludes customer data');
    await verifyA4();

@@ -84,6 +84,6 @@
  html:has(.sl-view),body:has(.sl-view),body:has(.sl-view) #app{display:block;margin:0!important;padding:0!important;height:auto!important;background:white;min-width:0!important}
  body:has(.sl-view)>:not(#app),.sl-toolbar,#sl-status{display:none!important}
  .sl-view,.sl-scroll,#sl-pages{width:auto;max-width:none;display:block;min-height:0;overflow:visible;margin:0;padding:0}
- .sl-paper{width:210mm;min-height:0;break-inside:avoid}
+ .sl-paper{width:210mm;min-height:0;break-inside:avoid;zoom:var(--sl-print-zoom,1);margin-inline:auto}
  .sl-paper+.sl-paper{break-before:page;margin:0}
 }
