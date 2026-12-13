@@ -32,6 +32,26 @@ async function readJSON(response){
  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
+// Accept only explicitly free names. Numeric limits alone do not prove the plan is free.
+// Only a short plan label and credit numbers may be shown on configuration errors.
+function freeAccount(raw,status,key){
+ const account=raw?.plan!==undefined?raw:raw?.data;
+ const plan=account?.plan;
+ const name=typeof plan==='string'?plan:plan?.name;
+ const max=account?.maxCredits,used=account?.usedCredits;
+ const label=typeof name==='string'?name.trim():'';
+ const normalized=label.toLowerCase().replace(/[_-]+/g,' ').replace(/\s+/g,' ');
+ const free=/^free(?: plan| tier)?(?: \(?100 credits?(?:\/month)?\)?)?$/.test(normalized);
+ if(status!==200||!free){
+  const safeLabel=/^[a-zA-Z][a-zA-Z0-9 ()_./-]{0,36}$/.test(label)&&!label.includes(key)&&!/[a-f\d]{10}/i.test(label);
+  const detail=safeLabel?label:('형식 '+(name===undefined?typeof plan:typeof name));
+  const limit=Number.isSafeInteger(max)?' · 한도 '+max:'';
+  fail(403,'Supadata 무료 요금제를 확인할 수 없습니다 ('+detail+limit+'). 릴스를 전송하지 않았습니다.');
+ }
+ if(!Number.isSafeInteger(max)||!Number.isSafeInteger(used)||used<0||max-used<2)
+  fail(429,'Supadata 무료 잔여량을 확인하세요. 릴스를 전송하지 않았습니다.');
+}
+
 export async function reelSpeech(input,{env=process.env,fetcher=fetch,pause=wait,signal}={}){
  const link=parseReferenceLink(input?.url);
  if(input?.consent!==true||link?.platform!=='instagram'||!link.url.includes('/reel/'))
@@ -56,11 +76,7 @@ export async function reelSpeech(input,{env=process.env,fetcher=fetch,pause=wait
   try{await pause(ms,undefined,{signal:stop})}catch{fail(504,interrupted)}
  }
  const {data:account,status}=await request('/me');
- if(status!==200||typeof account?.plan!=='string'||account.plan.trim().toLowerCase()!=='free')
-  fail(403,'무료 요금제를 확인할 수 없어 릴스를 전송하지 않았습니다.');
- if(!Number.isSafeInteger(account.maxCredits)||!Number.isSafeInteger(account.usedCredits)||
-    account.usedCredits<0||account.maxCredits-account.usedCredits<2)
-  fail(429,'Supadata 무료 잔여량을 확인하세요. 릴스를 전송하지 않았습니다.');
+ freeAccount(account,status,key);
  // Space requests on the Free plan. Submit only once, even on a network timeout.
  await delay(1100);
  const query=new URLSearchParams({url:link.url,text:'true',mode:'auto'});

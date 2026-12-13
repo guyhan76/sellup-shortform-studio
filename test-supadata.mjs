@@ -46,6 +46,15 @@ for(const credits of [99,100,-1,'0',null,undefined]){
  assert.deepEqual(calls,['/v1/me']);
 }
 ok('Non-free and unknown plans, malformed or exhausted credit balances never transmit the URL');
+for(const free of [{...account,plan:'Free Plan'},{...account,plan:{name:'Free'}},{data:{...account,plan:'free-tier'}},{...account,plan:'Free (100 credits)'}]){
+ const out=await run([response(free),response({content:'예시'})]);
+ assert.equal(out.spoken,'예시');
+}
+for(const value of [key,'Free trial','Basic Free','Not Free','Free+',{name:'Pro'}]){
+ await rejected(run([response({...account,plan:value})]),403);
+ assert.deepEqual(calls,['/v1/me']);
+}
+ok('Only explicit free tier labels pass and account diagnostics exclude secrets');
 const result=await run([response(account),response({content:'  실제 대사 예시  ',lang:'ko',private:key})],{...base,client:'customer',caption:'private',token:key});
 assert.deepEqual(result,{kind:'transcript',provider:'supadata',spoken:'실제 대사 예시'});
 assert.deepEqual(calls,['/v1/me','/v1/transcript']);
