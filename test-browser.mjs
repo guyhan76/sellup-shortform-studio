@@ -183,7 +183,7 @@ try{
    await p.locator('dialog').waitFor({state:'hidden'});
   };
   const back=async()=>{await page.getByRole('link',{name:/관리센터/}).click();await page.locator('.shell').waitFor()};
-  const edit=async()=>{await page.getByText(title,{exact:true}).click()};
+  const edit=async()=>{await page.locator('tr').getByText(title,{exact:true}).click()};
   await page.locator('#planClient').selectOption({label:clientName});
   for(const [key,value] of Object.entries({topic:title,problem:'매일 컵을 바꾸시나요?',benefit:'손잡이를 골라 사용'})){
    await page.locator('#planForm [name="'+key+'"]').fill(value);
@@ -375,6 +375,10 @@ try{
   await el('backToBrief').click();await el('spoken').fill('아직 각색하지 않은 편집 문장');
   await el('adaptPanel').getByRole('button',{name:'작성된 기획 대본 보기'}).click();
   await el('refConfirm').click();await el('refSaved').filter({hasText:'확정 저장했습니다'}).waitFor();
+  const firstHistoryLink=await el('refSaved').locator('a').getAttribute('href');
+  await el('refHead').fill('이번 수정안 확인');
+  await el('refConfirm').click();await el('refSaved').filter({hasText:'내부 수정본을 저장'}).waitFor();
+  ok(await el('refSaved').locator('a').getAttribute('href')===firstHistoryLink,width+' px post-save edits reuse one production record');
   await ref.reload();
   await el('planClient').selectOption({label:clientName});await el('archiveToggle').click();
   await ref.locator('[data-filter=pair]').click();await el('archiveQuery').fill('팔자주름');
@@ -383,6 +387,12 @@ try{
   ok(fixture.body.every(s=>confirmedText.includes(s))&&confirmedText.indexOf(fixture.body[2])<confirmedText.indexOf(fixture.body[3])&&!(await el('archiveText').innerText()).includes('팔자주름'),width+' px saved final script retrieved after reload');
   await el('viewOriginal').click();
   ok((await el('archiveText').innerText()).includes('팔자주름')&&!(await el('archiveText').innerText()).includes('아직 각색하지')&&await fits(ref),width+' px source and generated copy stay bound across edits and reload');
+  const productionHref=await el('archiveTitle').locator('a').getAttribute('href');
+  const journalPage=await context.newPage();
+  await journalPage.goto(base+productionHref);
+  await journalPage.locator('[data-version="script-3"]').waitFor({timeout:9000});
+  ok(firstHistoryLink===productionHref&&await journalPage.locator('.source-card').isVisible()&&await fits(journalPage,'dialog'),width+' px planner and archive lead to same reference, first plan and revisions');
+  await journalPage.close();
   await el('archiveQuery').fill('없는 문구 abcde');
   ok(await el('archiveView').isHidden()&&!await el('archiveList').locator('button').count(),width+' px clear stale detail on search');
   await ref.reload();
@@ -802,6 +812,33 @@ try{
   for(const stage of ['촬영','편집']){
    await edit();await field('stage').selectOption({label:stage});await save(page);
   }
+  const historyButton=page.locator('tr').filter({hasText:title}).getByRole('button',{name:'제작 이력'});
+  const dlg=page.locator('#dlg');
+  const work=op=>dlg.locator('[data-work="'+op+'"]');
+  const submitWork=async()=>{await dlg.locator('button[type=submit]').click();await dlg.locator('.cut-filter').waitFor()};
+  await historyButton.click();
+  await work('script').click();
+  await field('script').fill('수정 후 대본 '+width);
+  await field('memo').fill('고객 비공개');
+  await submitWork();
+  await dlg.locator('.compare summary').click();
+  ok((await dlg.locator('.compare .plus').innerText()).includes('수정 후 대본')&&await fits(page,'dialog'),width+' px first draft comparison and history fit');
+  await work('send').click();
+  await field('share').check();
+  await submitWork();
+  await dlg.locator('.dialog-foot [data-action=close-dialog]').click();
+  await customer.reload();
+  await customer.getByRole('button',{name:'검수하기'}).click();
+  ok((await customer.locator('#dlg').innerText()).includes('대본 1차 수정본')&&!(await customer.locator('body').innerText()).includes('고객 비공개'),width+' px exact script review and internal memo hidden');
+  await customer.locator('[name=decision]').selectOption('approve');
+  await save(customer);
+  await page.reload();await nav('contents');
+  await historyButton.click();
+  await work('video').click();
+  await field('url').fill('https://drive.google.com/file/d/initial-cut'+width+'/view');
+  await submitWork();
+  ok(await dlg.locator('[data-version="video-1"]').isVisible()&&await fits(page,'dialog'),width+' px video draft is linked before sharing');
+  await dlg.locator('.dialog-foot [data-action=close-dialog]').click();
   for(const round of [1,2]){
    await edit();
    await field('stage').selectOption({label:'고객 검수'});
@@ -818,6 +855,10 @@ try{
    await page.locator('tr').filter({hasText:title}).getByText(round===1?'수정 요청':'승인 완료',{exact:true}).waitFor();
   }
   ok(await customer.getByRole('button',{name:'검수 이력'}).isVisible(),width+' px change request and reapproval on separate sessions');
+  await historyButton.click();
+  await work('deliver').click();
+  ok((await dlg.locator('a').getAttribute('href')).includes('/clip2/'),width+' px delivery offers only the approved cut');
+  await dlg.locator('.dialog-foot [data-action=close-dialog]').click();
   await edit();
   await field('stage').selectOption({label:'납품 완료'});
   await field('final').fill('https://drive.google.com/file/d/final'+width+'/view');
@@ -826,6 +867,10 @@ try{
   await save(page);
   await customer.reload();
   await customer.getByRole('link',{name:/완성본/}).waitFor();
+  await historyButton.click();
+  await dlg.locator('[data-version="final-1"]').waitFor();
+  ok((await dlg.locator('[data-version="video-2"]').innerText()).includes('첫 화면 수정')&&await dlg.locator('.cut-ok').count()===2&&await fits(page,'dialog'),width+' px final video, approved script and previous feedback in one history');
+  await dlg.locator('.dialog-foot [data-action=close-dialog]').click();
   await page.goto(base+'/studio-tools#report');
   await page.locator('#insight').filter({hasText:/등록된 성과|콘텐츠·플랫폼/}).waitFor();
   ok(page.url()===base+'/reports'&&await page.locator('#metricForm').isVisible(),width+' px legacy report link opens independent reporting after authentication');

@@ -130,6 +130,7 @@ $('rewrite').addEventListener('change',updateMode);
 form.addEventListener('input',e=>{if(e.target!==consent)consent.checked=false});
 $('result').addEventListener('input',()=>{
  consent.checked=false;
+ if(draft?.saved){draft.saved=false;$('savePlan').disabled=false;$('saveFeedback').textContent='수정본은 같은 콘텐츠의 제작 이력에 보관됩니다.'}
  if(draft&&!draft.edited){draft.edited=true;showQuality('planQuality',draft.quality,true)}
 });
 $('revisePlan').addEventListener('click',()=>{
@@ -159,7 +160,8 @@ form.addEventListener('submit',async e=>{
   const fields={draftTitle:f.revision?$('draftTitle').value:f.topic,draftHook:plan.headlines[plan.recommended].text,draftScript:formatPlan(plan),draftCaption:plan.caption};
   if(fields.draftScript.length>20000)throw Error('대본이 저장 한도를 넘었습니다. 분량을 줄여 주세요.');
   previous=draft?{...draft,fields:values()}:null;
-  draft={id:crypto.randomUUID(),clientId:f.clientId,clientName:client.name,type:f.type,fields,mode:plan.mode,speechGuide:plan.speechGuide,review:plan.review,quality:plan.quality,warnings:plan.warnings,saved:false};
+  const series=f.revision?draft.series:{id:crypto.randomUUID(),initial:{title:fields.draftTitle,hook:fields.draftHook,script:fields.draftScript,caption:fields.draftCaption}};
+  draft={id:series.id,series,clientId:f.clientId,clientName:client.name,type:f.type,fields,mode:plan.mode,speechGuide:plan.speechGuide,review:plan.review,quality:plan.quality,warnings:plan.warnings,saved:false};
   feedback.textContent='';displayDraft();
  }catch(err){feedback.textContent=err.message}
  finally{consent.checked=false;lock(false)}
@@ -168,11 +170,19 @@ $('savePlan').addEventListener('click',async()=>{
  if(!draft||draft.saved||working||draft.clientId!==$('planClient').value)return;
  const v=values();lock(true);
  try{
-  await api('contents',{id:draft.id,clientId:draft.clientId,title:v.draftTitle,type:draft.type,stage:'기획',shared:false,hook:v.draftHook,script:v.draftScript,caption:v.draftCaption});
-  draft.saved=true;refreshArchive();$('saveFeedback').textContent='내부 기획으로 저장했습니다. 관리센터에서 확인하세요.';
+  const {series}=draft;
+  const item={id:draft.id,clientId:draft.clientId,title:v.draftTitle,hook:v.draftHook,script:v.draftScript,caption:v.draftCaption};
+  const stored=series.token?await api('production',{...item,op:'draft',kind:'script',token:series.token}):
+   await api('contents',{...item,type:draft.type,stage:'기획',shared:false,initialPlan:series.initial});
+  series.token=stored.productionToken;
+  draft.saved=true;refreshArchive();$('saveFeedback').textContent='내부 기획으로 저장했습니다. 관리센터에서 확인하세요.';addHistoryLink($('saveFeedback'),draft.id);
  }catch(e){$('saveFeedback').textContent=e.message}
  finally{lock(false)}
 });
+
+function addHistoryLink(target,id){
+ const a=document.createElement('a');a.href='/#production='+encodeURIComponent(id);a.textContent='제작 이력 열기 ↗';a.target='_blank';a.rel='noopener';target.append(' ',a);
+}
 
 let generation=0,archiveItems=[],filter='all',viewing=null;
 const archiveDate=t=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(t);
@@ -208,7 +218,7 @@ function renderArchive(){
   button.setAttribute('aria-pressed','false');
   button.onclick=()=>{
    for(const b of $('archiveList').children)b.setAttribute('aria-pressed',String(b===button));
-   viewing=item;$('archiveTitle').textContent=item.planned.title;$('archiveView').hidden=false;
+   viewing=item;$('archiveTitle').textContent=item.planned.title;addHistoryLink($('archiveTitle'),item.id);$('archiveView').hidden=false;
    showArchived(false);$('archiveView').scrollIntoView({block:'nearest'});
   };
   return button;
@@ -244,7 +254,7 @@ async function init(){
  options($('planClient'),state.clients.map(c=>[c.id,c.name]));
  activeClient=$('planClient').value;
  updateBrandGuide();
- references=setupReferences({api,refreshArchive,getClient:()=>state.clients.find(c=>c.id===activeClient),legacyBusy:()=>working});
+ references=setupReferences({api,refreshArchive,addHistoryLink,getClient:()=>state.clients.find(c=>c.id===activeClient),legacyBusy:()=>working});
  $('planner').hidden=false;
  try{
   aiReady=(await api('planning-config')).ai;

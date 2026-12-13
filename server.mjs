@@ -1,3 +1,4 @@
+import {capture,decisionFor,summary,readBook,changeBook} from './production.mjs';
 import http from 'node:http';
 import {adapt,extract,extractCards,referenceBrief} from './reference.mjs';
 import {parseReferenceLink} from './public/link-tools.mjs';
@@ -101,7 +102,10 @@ async function state(u){
  const histories=admin?await db.prepare(historySql).all():await db.prepare(historySql).all(u.clientId);const byContent=new Map();
  for(const h of histories){const list=byContent.get(h.content_id)||[];list.push({version:h.version,decision:h.decision,feedback:h.feedback,ts:Number(h.ts)});byContent.set(h.content_id,list)}
  for(const c of clients){if(admin){const acct=byClient.get(c.id);clientOutput.push({...c,access:acct?(acct.active?'active':'blocked'):'none'})}else clientOutput.push({...pick(c,['id','name','quota']),raw:safeStoredDrive(c.raw,'folder'),final:safeStoredDrive(c.final,'folder')})}
- for(const c of contents){const x=admin?{...c}:pick(c,['id','clientId','title','type','stage','shoot','due','hook','script','caption','shared','review','feedback','published','deliveredOn']);if(!admin){x.reviewUrl=safeStoredDrive(c.reviewUrl,'file');if(['납품 완료','게시 완료'].includes(c.stage))x.final=safeStoredDrive(c.final,'file')}delete x.scriptPair;contentOutput.push({...x,reviewVersion:reviewVersion(c),reviewHistory:byContent.get(c.id)||[]})}
+ for(const c of contents){const x=admin?{...c}:pick(c,['id','clientId','title','type','stage','shoot','due','hook','script','caption','shared','review','feedback','published','deliveredOn']);if(!admin){x.reviewUrl=safeStoredDrive(c.reviewUrl,'file');if(['납품 완료','게시 완료'].includes(c.stage))x.final=safeStoredDrive(c.final,'file')}delete x.scriptPair;delete x.production;
+  const history=byContent.get(c.id)||[],version=reviewVersion(c);
+  if(admin)x.productionToken=c.production?.token||version;
+  contentOutput.push({...x,reviewVersion:version,reviewHistory:history,progress:summary(c,admin,version,history)})}
  return {...await financeState(db,u,contents),user:{role:u.role,clientId:u.clientId,email:u.email},clients:clientOutput,contents:contentOutput,events:admin?events:events.map(x=>pick(x,['id','clientId','title','type','date','time','shared']))};
 }
 const limits=new Map();function rate(req,scope){const key=scope+':'+req.socket.remoteAddress;const now=Date.now();if(limits.size>10000)for(const [k,v] of limits)if(v.until<now)limits.delete(k);if(limits.size>20000)fail(429,'잠시 후 다시 시도하세요.');let v=limits.get(key);if(!v||v.until<now){v={n:0,until:now+15*60e3};limits.set(key,v)}if(++v.n>20)fail(429,/^(reference|planning):/.test(scope)?'기획 요청이 많습니다. 잠시 후 다시 시도하세요.':'로그인 시도가 많습니다. 잠시 후 다시 시도하세요.')}
@@ -131,9 +135,12 @@ async function saveRecord(kind,f,u){const id=uid(f.id),old=await getRow(kind,id)
    const reset=stage==='고객 검수'&&(!old||old.stage!=='고객 검수'||changed||old.shared!==x.shared);
    if(reset||(changed&&old&&released.includes(old.stage))){x.review='대기';x.feedback=''}
    x.reviewVersion=reset||changed||!old||old.shared!==x.shared||old.stage!==stage?rand():reviewVersion(old);
+   capture(x,old,f,old?reviewVersion(old):'');
   }else{const time=txt(f.time,5);assert(!time||/^([01]\d|2[0-3]):[0-5]\d$/.test(time),'시간을 확인하세요.');x={...base,clientId,title,type:select(f.type,eventTypes),date:date(f.date,true),time,shared:f.shared}}
   await db.prepare(`INSERT INTO ${kind} VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET shared=excluded.shared,payload=excluded.payload`).run(id,clientId,x.shared?1:0,JSON.stringify(x),Date.now());
- }await audit(u,old?'update_'+kind:'create_'+kind,id);delete x.scriptPair;return x;
+ }await audit(u,old?'update_'+kind:'create_'+kind,id);delete x.scriptPair;
+ if(x.production){x.productionToken=x.production.token;delete x.production}
+ return x;
 }
 // One immutable private pair per content. The public script can change independently.
 const scriptFields=['title','hook','script','caption'];
@@ -147,22 +154,26 @@ async function confirmScripts(f,u){
  assert(!f.link||link,'원본 주소를 확인하세요.');
  const pair={original:saved.reference,link,planned,goal:saved.goal,duration:saved.duration,format:saved.format};
  if(old){
-  if(old.clientId!==clientId||old.shared||old.stage!=='기획'||old.type!==f.type||
-     scriptFields.some(k=>old[k]!==planned[k]))fail(409,'저장된 기획이 변경되었습니다. 새 초안으로 저장하세요.');
+  if(old.clientId!==clientId||old.shared||old.stage!=='기획'||old.type!==f.type)fail(409,'거래처와 기획 상태를 다시 확인하세요.');
+  if(!old.scriptPair&&scriptFields.some(k=>old[k]!==planned[k])){
+   changeBook(old,{op:'draft',kind:'script',token:f.productionToken,...planned},reviewVersion(old),{txt,url,select,assert});
+   if(scriptFields.some(k=>old[k]!==planned[k]))fail(409,'제작 이력에서 최신 대본을 확인하세요.');
+  }
   if(old.scriptPair){
    const {confirmedAt,...existing}=old.scriptPair;
    if(JSON.stringify(existing)!==JSON.stringify(pair))fail(409,'이미 확정한 대본입니다.');
-   return {confirmedAt};
+   return {confirmedAt,productionToken:old.production?.token||reviewVersion(old)};
   }
  }else{
-  await saveRecord('contents',{id,clientId,...planned,type:f.type,shared:false,stage:'기획'},u);
+  await saveRecord('contents',{id,clientId,...planned,type:f.type,shared:false,stage:'기획',initialPlan:f.initialPlan},u);
  }
  const row=old||await getRow('contents',id);
  const confirmedAt=Date.now();
  row.scriptPair={...pair,confirmedAt};
+ if(row.production)row.production.token=rand();
  await db.prepare('UPDATE contents SET payload=? WHERE id=? AND client_id=? AND shared=0').run(JSON.stringify(row),id,clientId);
  await audit(u,'confirm_scripts',id);
- return {confirmedAt};
+ return {confirmedAt,productionToken:row.production?.token||reviewVersion(row)};
 }
 
 async function scriptArchive(f){
@@ -177,6 +188,34 @@ async function scriptArchive(f){
   else if(c.script||c.hook)items.push({id:c.id,created:Number(row.created),planned:pick(c,scriptFields)});
  }
  return {clientId,items:items.sort((a,b)=>(b.confirmedAt||b.created)-(a.confirmedAt||a.created))};
+}
+
+async function productionAction(f,u){
+ const id=uid(f.id),c=await getRow('contents',id);
+ if(!c||c.clientId!==uid(f.clientId))fail(404,'거래처와 콘텐츠를 확인하세요.');
+ const version=reviewVersion(c);
+ if(f.op==='read'){
+  const history=await db.prepare('SELECT version,decision,feedback,ts FROM review_history WHERE content_id=? ORDER BY id DESC').all(id);
+  const book=readBook(c,version);
+  const linked=new Set(book.rounds.map(r=>r.version));
+  return {...book,legacy:history.filter(h=>!linked.has(h.version)).map(h=>({...h,ts:Number(h.ts)})),
+   title:c.title,progress:summary(c,true,version,[]),stage:c.stage,shared:c.shared};
+ }
+ if(f.op==='deliver'){
+  const progress=summary(c,true,version,[]);
+  const book=readBook(c,version);
+  if(f.token!==book.token||book.active.video!==f.key||!progress.video?.approved||
+    c.stage!=='승인 완료'||!c.reviewUrl||!c.shared||f.share!==true)
+   fail(409,'고객이 승인한 영상과 납품 여부를 다시 확인하세요.');
+  const saved=await saveRecord('contents',{...c,stage:'납품 완료',final:c.reviewUrl,
+   deliveredOn:c.deliveredOn||new Date(Date.now()+9*3600000).toISOString().slice(0,10)},u);
+  await audit(u,'production_deliver',id);
+  return {productionToken:saved.productionToken};
+ }
+ changeBook(c,f,version,{txt,url,select,assert});
+ await db.prepare('UPDATE contents SET shared=?,payload=? WHERE id=? AND client_id=?').run(c.shared?1:0,JSON.stringify(c),id,c.clientId);
+ await audit(u,'production_'+f.op,id);
+ return {productionToken:c.production.token};
 }
 
 const html=readFileSync(resolve(ROOT,'public','index.html'));
@@ -296,7 +335,7 @@ const server=http.createServer(async(req,res)=>{
     json(res,200,result);return;
    }finally{if(!isPlan)mediaBusy=false}
   }
-  const f=await body(req),action=path.slice(5);
+  const action=path.slice(5),f=await body(req,['contents','script-confirm'].includes(action)?320000:150000);
   if(action==='plan'){
    const u=await db.transaction(async()=>{const u=await requireUser(req);requireAdmin(u);return u});
    rate(req,'planning:'+u.id);const b=brief(f);if(!['rules','ai'].includes(f.mode))fail(400,'생성 방식을 선택하세요.');
@@ -340,9 +379,10 @@ const server=http.createServer(async(req,res)=>{
    if(u.role!=='client')fail(403,'고객 계정에서만 검수할 수 있습니다.');const cid=uid(f.id);
    const r=await db.prepare('SELECT payload FROM contents WHERE id=? AND client_id=? AND shared=1').get(cid,u.clientId);if(!r)fail(404,'공유된 콘텐츠가 없습니다.');const c=JSON.parse(r.payload);if(c.stage!=='고객 검수')fail(409,'현재 검수 대기 상태가 아닙니다.');
    const version=reviewVersion(c);if(f.reviewVersion!==version)fail(409,'새 검수본이 등록되었을 수 있습니다. 창을 닫고 새로고침한 뒤 확인해 주세요.');
-   const decision=select(f.decision,['approve','changes']),feedback=txt(f.feedback,3000);assert(decision!=='changes'||feedback,'수정 요청 내용을 입력해 주세요.');c.review=decision==='approve'?'승인':'수정 요청';c.stage=decision==='approve'?'승인 완료':'수정 요청';c.feedback=feedback;c.reviewVersion=version;await db.prepare('UPDATE contents SET payload=? WHERE id=? AND client_id=? AND shared=1').run(JSON.stringify(c),cid,u.clientId);await db.prepare('INSERT INTO review_history(content_id,version,decision,feedback,ts) VALUES(?,?,?,?,?)').run(cid,version,decision,feedback,Date.now());await audit(u,'review_'+decision,cid,feedback);return {body:{ok:true},headers};
+   const decision=select(f.decision,['approve','changes']),feedback=txt(f.feedback,3000);assert(decision!=='changes'||feedback,'수정 요청 내용을 입력해 주세요.');const ts=Date.now();decisionFor(c,version,decision,feedback,ts);c.review=decision==='approve'?'승인':'수정 요청';c.stage=decision==='approve'?'승인 완료':'수정 요청';c.feedback=feedback;c.reviewVersion=version;await db.prepare('UPDATE contents SET payload=? WHERE id=? AND client_id=? AND shared=1').run(JSON.stringify(c),cid,u.clientId);await db.prepare('INSERT INTO review_history(content_id,version,decision,feedback,ts) VALUES(?,?,?,?,?)').run(cid,version,decision,feedback,ts);await audit(u,'review_'+decision,cid,feedback);return {body:{ok:true},headers};
   }
   requireAdmin(u);
+  if(action==='production')return {body:await productionAction(f,u),headers};
   if(action==='script-confirm')return {body:await confirmScripts(f,u),headers};
   if(action==='script-archive')return {body:await scriptArchive(f),headers};
   if(action==='performance')return {body:await saveMetric(db,f,u,getRow,audit),headers};
