@@ -320,10 +320,11 @@ try{
   await el('reelUrl').fill('');
   ok(await el('reelText').isHidden()&&await el('textImport').isHidden()&&await el('refCaption').isHidden()&&await el('refNext').isHidden(),width+' px clearing unused link removes empty transcript fields');
   await el('reelUrl').fill('https://www.instagram.com/reel/test_clip/?share=test');
-  await ref.route('**/api/reference/link',r=>r.fulfill({json:{kind:'caption',caption:'비교하면서 고르기'}}),{times:1});
+  await ref.route('**/api/reference/link',r=>r.fulfill({json:{kind:'caption',mediaIssue:'missing',caption:'비교하면서 고르기'}}),{times:1});
   await el('loadReel').click();await el('refCaption').waitFor();
   ok(await el('refCaption').inputValue()==='비교하면서 고르기'&&!await el('spoken').inputValue()&&await el('openOriginal').getAttribute('href')==='https://www.instagram.com/reel/test_clip/',width+' px caption fallback distinguished from speech and strips tracking');
   ok((await el('refSummary').innerText()).includes('캡션만')&&!await el('adaptOK').isChecked()&&await fits(ref),width+' px caption-only review requires fresh consent');
+  ok((await el('refSummary').innerText()).includes('공개 영상과 자막'),width+' px caption-only preview gives a reason without inserting it into the script');
   await ref.locator('#sourceNotes summary').click();
   await el('spoken').fill('참고 대사');await el('subtitle').fill('참고 자막');await el('action').fill('손동작');
   await el('refTopic').fill('출근용 컵');await el('adaptOK').check();await el('adaptScript').click();

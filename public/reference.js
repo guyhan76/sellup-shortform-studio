@@ -553,7 +553,13 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
     }
     loadedUrl=requested.url;setCaption(data.caption);
     offerFiles();updateNext();
-    say('mediaStatus','');goSettings();
+    const issues={
+     size:'공개 영상이 48MB를 넘습니다.',expired:'공개 영상 주소가 만료되었습니다.',
+     limit:'인스타그램 요청 횟수가 제한되었습니다.',denied:'인스타그램에서 영상 접근을 거절했습니다.',
+     timeout:'영상 응답 시간이 초과되었습니다.',format:'재생 가능한 영상 파일을 받지 못했습니다.',
+     missing:'공개 영상과 자막을 찾지 못했습니다.',unavailable:'공개 영상을 가져오지 못했습니다.'
+    };
+    say('mediaStatus','');goSettings(Object.hasOwn(issues,data.mediaIssue)?issues[data.mediaIssue]:'');
     return;
    }
    const bundled=res.headers.get('content-type')?.startsWith('multipart/form-data');
@@ -677,7 +683,7 @@ export function setupReferences({api,showQuality,getClient,legacyBusy}){
   const r=sourceData();
   const partial=r.kind==='metadata'||r.kind==='caption';
   const scope=r.kind==='metadata'?infoLabel(r):'캡션만';
-  const message=partial?scope+' 확인했습니다. 원본 대사는 확인할 수 없습니다.':note;
+  const message=partial?scope+' 확인했습니다. '+(note||'원본 대사는 확인할 수 없습니다.'):note;
   say('refSummary',message);
   toggle('refSummary',!!message);
  }
