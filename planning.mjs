@@ -1,16 +1,12 @@
-import {selectHooks,checkOpening,checkBody,checkCTA} from './shortform-copy.mjs';
+import {selectHooks,checkOpening,checkBody,checkCTA,checkPromises} from './shortform-copy.mjs';
 import {assess,composeHeads,designSchema,partsSchema,presentation,workshop} from './quality.mjs';
 // Planning guide derived from AGENTS.md and the first/second lecture notes.
 // No live AI call unless enabled and explicitly selected. All generated text is an internal draft.
 export const goals=['구매','상담','예약','댓글','DM','저장','팔로우'];
 const fail=(m,status=400)=>{throw Object.assign(Error(m),{status})};
 const clean=(v,n,label,required=false)=>{if(v==null)v='';if(typeof v!=='string'||v.trim().length>n||(required&&!v.trim()))fail(label+' 항목을 확인하세요.');return v.trim()};
-export const objectives={
- '노출형':'시청자가 공유하고 싶은 정보나 반전을 첫 장면에 보여준다. 조회수를 매출 근거로 삼지 않는다.',
- '매출전환형':'구매나 상담을 망설이는 구체적인 이유를 시연과 확인된 근거로 해소한다.',
- '인간미형':'일하는 사람의 선택과 과정을 한 장면으로 보여준다. 고객 경험은 지어내지 않는다.',
- 'CTA형':'행동 직전에 생기는 질문에 답하고, 입력된 목표 하나로 마친다.'
-};
+import {objectives,strategyFields,strategyGuide,direction} from './public/strategy.mjs';
+export {objectives};
 export function brief(f){
  const b={
   presentation:presentation(f),route:clean(f.route,400,'전환 경로'),
@@ -23,6 +19,7 @@ export function brief(f){
  };
  if(!Object.hasOwn(objectives,b.type)||!goals.includes(b.goal)||![15,20,30].includes(b.duration)||!['shortform','cardnews'].includes(b.format))
   fail('기획 목적, 형식, 길이, 행동 목표를 확인하세요.');
+ Object.assign(b,strategyFields(f,b.type));
  if(f.revision!=null){
   b.revision={
    request:clean(f.revision?.request,400,'수정 요청',true),
@@ -133,7 +130,7 @@ export function rulePlan(b){
  const items=card?[]:evidenceItems(b.evidence);
  const {headlines,recommended}=card?cardCandidates(b):ruleHooks(b,items),hook=headlines[recommended].text;
  const shots=[
-  ['첫 화면에 고민이 드러나는 순간을 크게 담습니다.','인사 없이 바로 시작하고 첫 문장을 화면 중앙에 배치합니다.'],
+  [direction(b),'인사 없이 바로 시작하고 첫 문장을 화면 중앙에 배치합니다.'],
   ['불편이 생긴 상황을 손동작이나 표정으로 보여 줍니다.','시선이 머무는 부분으로 화면을 좁힙니다.'],
   [b.evidence?'확인된 근거가 보이는 지점에서 잠시 멈춥니다.':'실제 과정을 촬영하고 확인할 수 없는 수치는 빼세요.','설명과 실제 동작의 순서를 맞춥니다.'],
   ['마지막 장면에 행동 한 가지만 남깁니다.','자막이 하단 버튼과 겹치지 않게 배치합니다.']
@@ -142,7 +139,8 @@ export function rulePlan(b){
  const gain=headlines[recommended].parts?.gain;
  const cost=/비용|지출|요금|가격|예산|견적/.test(b.benefit);
  const intro=card?hook:[cost?'이 금액이 전부일까요?':gain+', 뭐가 다를까요?', '어디서 차이가 날까요?'].find(x=>x!==problem);
- const bridge='‘'+b.topic+'’에서 '+(items.length?items.length+'개 항목을':'한 가지만')+' 볼게요.';
+ const bridge=b.type==='전문가형'?'‘'+b.topic+'’, 이 기준으로 골라 보세요.':
+  b.type==='인간미형'?'‘'+b.topic+'’, 왜 이렇게 준비할까요?':'‘'+b.topic+'’에서 '+(items.length?items.length+'개 항목을':'한 가지만')+' 볼게요.';
  const solution=card?b.benefit+(b.evidence?'\n'+b.evidence:''):
   b.evidence||(/(?:요|다|죠|까)[.!?]?$/.test(b.benefit)?b.benefit:'여기서 확인할 건 ‘'+b.benefit+'’입니다.');
  const proof=items.length&&items.join(' · ').length<=36?items.join(' · '):b.benefit;
@@ -153,7 +151,7 @@ export function rulePlan(b){
  const scenes=timing(b.duration,b.format).map((s,i)=>({
   ...s,dialogue:dialogue[i],subtitle:subtitles[i],direction:shots[i][0],edit:shots[i][1]
  }));
- const cards=[hook,b.problem,'어디부터 바꿔 볼까요?',b.benefit,b.topic,b.evidence||'확인 가능한 사용 장면', '핵심 가치 다시 확인',cta].map((text,i)=>({title:`${i+1}. ${text}`,body:i===5?'자료 확인 후 구체화':i===7?'행동 한 가지로 마무리':'한 장에 메시지 한 가지',direction:i===0?'4:5 표지 · 큰 제목':i===7?'CTA 강조':'짧은 본문 · 통일된 색상'}));
+ const cards=[hook,b.problem,'어디부터 바꿔 볼까요?',b.benefit,b.topic,b.evidence||'확인 가능한 사용 장면', '핵심 가치 다시 확인',cta].map((text,i)=>({title:`${i+1}. ${text}`,body:i===5?'자료 확인 후 구체화':i===7?'행동 한 가지로 마무리':'한 장에 메시지 한 가지',direction:i===0?'4:5 표지 · 큰 제목 · '+direction(b):i===7?'CTA 강조':'짧은 본문 · 통일된 색상'}));
  return {mode:'rules',headlines,recommended,target,scenes,cta,caption:`${b.problem}\n${b.topic} · ${b.benefit}\n${cta}`,
   tips:[objectives[b.type],b.tone&&'말투 · '+b.tone,b.color&&'강조색 · '+b.color].filter(Boolean).join(' '),
   cards:b.format==='cardnews'?cards:[],warnings:[
@@ -211,6 +209,7 @@ export function instructions(b){
   '1차 강의. 제품은 사용 전 망설임을 실제 동작으로 해결하고 서비스는 맡기기 전 질문에 담당자가 일상어로 답한다. 과장된 감탄, 조사 병기, 광고주 시점의 훈계를 걷어낸다.',
   '2차 강의. 이문공호(이기심·문제 제기와 해결·공감·호기심)를 적용한다. headlines는 A형 3개로 이익, 공감, 질문 순으로 각도를 달리한다. A형은 타겟·본문에서 증명할 수치·이익·행동을 압축한다.',
   workshop(b),
+  strategyGuide(b),
   '각 헤드는 첫 3초에 보이는 두 줄 이내 화면 문구. 첫 자막은 parts를 같은 순서로 합친 문구다. empathy(내 얘기), benefit(얻는 이익), curiosity(궁금증)를 각 1~5 정수로 평가하고 reason으로 문구에 근거한 이유를 한 줄 쓴다. recommended는 최적 후보의 0부터 시작하는 인덱스다.',
   (b.format==='cardnews'?'scenes는 정확히 4개다.':'scenes는 정확히 5개다. 인트로, 문제 제기, 상품 전환, 문제 해결, CTA 순서. 전환은 상품이나 서비스가 필요한 순간으로 잇고, scenes[3]의 해결에서만 구체적인 답을 하나씩 준다.')+' 시간표 '+JSON.stringify(timing(b.duration,b.format))+'. 각 장면 dialogue는 초당 한글 4~5음절 안팎의 구어체, subtitle은 짧은 핵심어 또는 빈 문자열, direction은 구도와 실제 동작, edit는 컷 전환·자막 위치를 적는다.',
   '공백과 문장부호를 제외한 한국어 대사 권장 글자 수. '+speechGuide(b.duration,b.format).map(s=>s.role+' '+s.min+'~'+s.max+'자').join(', ')+'. 길이를 맞출 때 자막과 촬영 설명은 포함하지 않는다.',
@@ -256,6 +255,7 @@ export async function generatePlan(b,mode,env=process.env,fetcher=fetch){
   plan=JSON.parse(r.output.flatMap(x=>x.content||[]).find(x=>x.type==='output_text')?.text);
  }catch{fail('AI 응답이 불완전합니다. 기존 초안은 유지했습니다.',502)}
  let result=validatePlan(plan,b);
+ checkPromises(result,b);
  if(b.format==='shortform'){
   const lines=result.scenes.slice(0,-1).map(s=>s.dialogue);
   checkBody(lines);

@@ -1,7 +1,11 @@
 import {$,api,node,options,show} from './studio-common.js';
+import {setupStrategy,setupSales} from './planner-tools.mjs';
 import {setupReferences} from './reference.js';
 let state,draft=null,previous=null,aiReady=false,working=false;
 const form=$('planForm'),consent=form.elements.consent;
+const resetSales=setupSales($('salesGuide'));
+const strategy=setupStrategy({profile:$('planProfile'),slot:$('planSlot'),type:form.elements.type,
+ goal:form.elements.goal,hint:$('planHint')});
 function star(n){return '★'.repeat(n)+'☆'.repeat(5-n)}
 function updateBrandGuide(){
  const client=state.clients.find(c=>c.id===$('planClient').value);
@@ -63,7 +67,7 @@ $('planClient').addEventListener('change',()=>{
  if((references?.dirty()||draft&&!draft.saved||[...form.querySelectorAll('input:not([type=checkbox]),textarea')].some(el=>el.value))&&!confirm('거래처를 바꾸면 작성 중인 내용이 초기화됩니다. 계속할까요?')){
   $('planClient').value=activeClient;return;
  }
- form.reset();$('planClient').value=activeClient=id;
+ form.reset();strategy.reset();resetSales();$('planClient').value=activeClient=id;
  draft=previous=null;references?.reset();
  for(const key of draftFields)$(key).value='';
  $('result').hidden=true;$('planOutput').replaceChildren();$('planFeedback').textContent='';

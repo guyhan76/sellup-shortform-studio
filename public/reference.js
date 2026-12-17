@@ -1,11 +1,13 @@
 import {speechContext,sameSubject,parseReferenceLink,networks,transcriptText,stripTimestamps,pastedTranscript} from './link-tools.mjs';
+import {setupStrategy} from './planner-tools.mjs';
 export function setupReferences({api,refreshArchive,addHistoryLink,getClient,legacyBusy}){
  const $=id=>document.getElementById(id);
  const val=id=>$(id).value.trim();
  const panel=$('reference');
+ const strategy=setupStrategy({slot:$('refSlot'),profile:$('refProfile'),type:$('refType'),goal:$('refGoal'),hint:$('refHint')});
  let video=$('preview');
  const channels={instagram:'인스타그램 릴스',youtube:'유튜브 쇼츠',tiktok:'틱톡'};
- const inputs=['originalTitle','publicTitle','spoken','subtitle','action','slides','cardScenes','refCaption','refTopic','refFacts','refRoute','refTarget','refTone','refChanges'];
+ const inputs=['originalTitle','publicTitle','spoken','subtitle','action','slides','cardScenes','refCaption','refTopic','refFacts','refConversion','refRoute','refTarget','refTone','refChanges'];
  const fields=['refTitle','refHead','refIntro','refProblem','refTransition','refBody','refCTA','refPost'];
  const read=()=>Object.fromEntries(fields.map(k=>[k,val(k)]));
  let connections={},cancelImport=null,undoText=null;
@@ -224,7 +226,8 @@ export function setupReferences({api,refreshArchive,addHistoryLink,getClient,leg
  function wipe(){
   clearVideo();
   for(const key of [...inputs,...fields,'reelUrl'])$(key).value='';
-  for(const key of ['signal','refFormat','refChannel','refType','refGoal','refDuration','refStyle'])$(key).selectedIndex=0;
+  for(const key of ['signal','refFormat','refChannel','refType','refGoal','refDuration','refStyle','refProfile','refSlot'])$(key).selectedIndex=0;
+  strategy.reset();
   for(const id of ['choices','observations','sourceNotice','refSaved','refSummary','refLabel','adaptStatus'])say(id,'');
   for(const d of panel.querySelectorAll('details'))d.open=false;
   toggle('topicPlanner',false);toggle('reference',true);
@@ -824,7 +827,7 @@ export function setupReferences({api,refreshArchive,addHistoryLink,getClient,leg
   return val('refFormat')==='cardnews'?'':val('refChannel')||platform();
  }
  function suggestGoal(){
-  if(!manualGoal){
+  if(!manualGoal&&!val('refSlot')&&val('refProfile')==='자동'&&val('refType')==='매출전환형'){
    const topic=val('refTopic'),context=speechContext(sourceData());
    $('refGoal').value=(topic?/상담|팔자\s*주름|진료/.test(topic):context.consult)?'상담':'구매';
   }
@@ -832,8 +835,9 @@ export function setupReferences({api,refreshArchive,addHistoryLink,getClient,leg
  }
  $('refGoal').addEventListener('change',()=>{manualGoal=true});
  function refreshSettings(){
+  strategy.refresh();
   const format=val('refFormat')==='cardnews'?'카드뉴스 8장':val('refDuration')+'초';
-  $('briefSettings').querySelector('summary').textContent='기획 설정 · '+format+' · '+val('refGoal');
+  $('briefSettings').querySelector('summary').textContent='기획 설정 · '+format+' · '+(val('refSlot')?val('refSlot')+'편 ':'')+val('refType')+' · '+val('refGoal');
  }
  $('briefSettings').addEventListener('change',refreshSettings);
  function describeSource(note=''){
@@ -950,6 +954,7 @@ export function setupReferences({api,refreshArchive,addHistoryLink,getClient,leg
    if(rewrite&&(!current||client.id!==current.client.id))reason('거래처를 다시 확인하세요.');
    const brief=rewrite?current.brief:{
     reference:sourceData(),topic:val('refTopic')||sameSubject,target:val('refTarget'),tone:val('refTone'),facts:val('refFacts'),
+    profile:val('refProfile'),slot:val('refSlot'),conversion:val('refConversion'),
     channel:destination(),route:val('refRoute'),presentation:val('refStyle'),format:val('refFormat'),duration:Number(val('refDuration')),goal:val('refGoal'),type:val('refType')};
    const r=brief.reference;
    if(!(r.publicTitle||r.caption||r.slides||r.scenes||r.spoken||r.subtitle||r.action))reason('레퍼런스 원문을 먼저 입력하세요.');
