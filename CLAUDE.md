@@ -73,4 +73,6 @@ You are a performance-marketing copywriter who writes short-form ad video script
 
 새 대본과 수정본에는 [숏폼 대본 작성 기준 1~5](docs/shortform-script-guide.md)를 적용한다. 첫 화면에 A형 헤드의 네 요소를 담고 본문에서 상품 전환과 해결을 구분한다. 출력 전 마지막 10문항을 검수한다.
 
+대행 영업과 월간 콘텐츠 기획은 [숏폼 대행 영업 가이드](docs/training/sales/README.md)를 먼저 참고한다. 영업 메시지·제안서에는 해당 업무 형식을 사용한다. 월 10편의 3331 기획은 마지막 전환 목표부터 정하고 각 영상의 역할을 구분한다.
+
 @AGENTS.md

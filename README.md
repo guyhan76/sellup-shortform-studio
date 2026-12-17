@@ -2,6 +2,10 @@
 
 2026-12-12 · 검수 이력·영상 링크 보호 강화 (운영 배포 전)
 
+## 숏폼 대행 영업
+
+[영업 가이드](docs/training/sales/README.md) · [광고주 발굴과 제안](docs/training/sales/agency-sales.md) · [전화·미팅 대사](docs/training/sales/sales-script.md) · [3331 월 10편 기획](docs/training/sales/content-strategy.md)
+
 ## 광고 대본과 강의 자료
 
 [대본 작성 기준 1~5와 검수표](docs/shortform-script-guide.md) · [숏폼 기획 지침](AGENTS.md) · [Claude용 지침](CLAUDE.md) · [1·2차 강의 자료 14개와 실습 제출본 2개](docs/training/README.md)
