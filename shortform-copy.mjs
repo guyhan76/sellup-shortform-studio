@@ -103,6 +103,26 @@ export function checkBody(lines){
  if(lines.some(s=>typeof s!=='string'||!key(s))||new Set(lines.map(key)).size!==lines.length)
   refuse('인트로, 문제 제기, 상품 전환, 해결 대사를 각각 구분해 주세요.');
 }
+// A resource request is not a sale. Keep promises tied to the current order.
+export function checkPromises(p,b){
+ const visible=[p.cta,p.caption,...(p.body||[]),...(p.scenes||[]).flatMap(s=>[s.dialogue,s.subtitle]),
+  ...(p.cards||[]).flatMap(c=>[c.title,c.body]),...(p.headlines||[]).map(h=>h.text)];
+ for(const line of visible){
+  const s=key(line);
+  if(/(?:자동|즉시|바로)(?:으로)?(?:dm|디엠|쪽지)|(?:dm|디엠|쪽지)(?:으로|로|을|를)?(?:자동|즉시)(?:으로)?(?:발송|전송|보내|받)/.test(s))
+   refuse('자동 발송을 약속하지 말고 실제 전달 방식만 안내해 주세요.');
+  if(/(?:조회수|문의|상담|예약|매출|수익|결제)(?:수|액|건수|증가|상승)?(?:을|를|은|는)?(?:무조건|최소|최대)?(?:[0-9]+(?:건|명|만원|배)?)?(?:을|를)?보장(?:해|합|드|됩|된|$)/.test(s))
+   refuse('문의와 매출을 보장하는 표현을 빼 주세요.');
+ }
+ if(b.goal==='댓글'){
+  const delivery=key([p.cta,p.caption].join(' '));
+  const facts=[b.route,b.offer,b.facts,b.evidence].filter(Boolean).join(' ');
+  if(/dm|디엠|쪽지/.test(delivery)&&(!/dm|디엠|쪽지/.test(key(facts))||
+      !contains(facts,p.design?.item)||!contains(facts,p.design?.reward)))
+   refuse('댓글 키워드와 보낼 자료, 전달 경로를 먼저 확인해 주세요.');
+ }
+}
+
 export function checkCTA(p,b,issues){
  const s=key(p.cta);
  if(issues.some(x=>/본문의 전환 요청|마지막 친구|한 사람의 시연|행동문구에서|메시지 전달 약속/.test(x))||

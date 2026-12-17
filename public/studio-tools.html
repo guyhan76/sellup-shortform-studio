@@ -108,6 +108,13 @@
 
 main{max-width:890px}
 .workbar{margin-top:20px}
+#salesGuide{background:white;border:1px solid #e4e6eb;border-radius:12px;padding:0 16px;margin:14px 0}
+#salesGuide summary{font-size:14px;font-weight:650;cursor:pointer;padding:12px 0}
+#salesGuide summary span{font-weight:500;font-size:12px;color:#686f7a;margin-left:6px}
+#salesGuide pre{font-size:15px;line-height:1.75;word-break:keep-all}
+#salesGuide small{display:block;color:#5a6069;margin-bottom:16px}
+.strategyHint{white-space:pre-line;color:#414953;line-height:1.65;background:#f6f7fa;border-left:3px solid #f47920;padding:10px 14px;margin:0;font-size:13px;overflow-wrap:anywhere}
+#reference #briefSettings .grid>label{margin:0}
 #planClient{font-size:16px;min-height:46px}
 #stages{margin-top:22px}
 #backToText{margin-top:16px}
@@ -157,6 +164,16 @@ main{max-width:890px}
  <label class="client">거래처<select id="planClient" name="clientId" form="planForm" required></select></label>
  <button id="archiveToggle" aria-controls="archive" aria-expanded="false">대본 보관함</button>
 </div>
+<details id="salesGuide">
+ <summary>광고주 영업 스크립트 <span>관리자 전용</span></summary>
+ <div class="grid">
+  <label>제안 대상<select id="salesProfile"><option value="퍼스널">퍼스널 · 원장님</option><option value="브랜드">브랜드 · 담당자님</option></select></label>
+  <label>연락 단계<select id="salesChannel"><option value="문의">메타·인스타 문의 회신</option><option value="전화">전화 · 미팅 제안</option><option value="스레드">스레드 첫 글</option><option value="이메일">첫 제안 이메일</option><option value="미팅">미팅 7단계</option><option value="후속">미팅 후 확인</option></select></label>
+ </div>
+ <pre id="salesExample" aria-live="polite"></pre>
+ <p id="salesTip"></p>
+ <small>내부 연습용 예시입니다. 고객에게 발송되거나 영상 대본에 포함되지 않습니다.</small>
+</details>
 <section class="panel" id="archive" hidden>
  <div class="split"><h2 id="archiveClient">대본 보관함</h2><button id="archiveClose">닫기</button></div>
  <label>대본 검색<input id="archiveQuery" type="search" placeholder="제목, 본문, 캡션 또는 원본 링크"></label>
@@ -288,7 +305,12 @@ main{max-width:890px}
    <label>완성 형식<select id="refFormat"><option value="shortform">숏폼 영상 대본</option><option value="cardnews">카드뉴스 8장</option></select></label>
    <label id="channelRow">게시 플랫폼<select id="refChannel"><option value="">자동</option><option value="instagram">인스타그램 릴스</option><option value="youtube">유튜브 쇼츠</option><option value="tiktok">틱톡</option></select></label>
    <label id="durationRow">영상 길이<select id="refDuration"><option value="30">30초</option><option value="20">20초</option><option value="15">15초</option></select></label>
-   <label>기획 목적<select id="refType"><option>매출전환형</option><option>노출형</option><option>인간미형</option><option>CTA형</option></select></label>
+   
+   <label>기획 대상<select id="refProfile"><option>자동</option><option value="퍼스널">퍼스널 · 대표자·전문가</option><option value="브랜드">브랜드 · 제품</option></select></label>
+   <label>3331 월 기획<select id="refSlot"><option value="">단편 · 목적 직접 선택</option></select></label>
+   <label class="wide">최종 상품과 목표 (선택)<input id="refConversion" maxlength="120" placeholder="예) 첫 방문 커트 상담 신청"></label>
+   <p class="wide strategyHint" id="refHint" aria-live="polite"></p>
+   <label>기획 목적<select id="refType"><option>매출전환형</option><option>노출형</option><option>인간미형</option><option>전문가형</option><option>CTA형</option></select></label>
    <label>행동 목표<select id="refGoal"><option>구매</option><option>저장</option><option>댓글</option><option>DM</option><option>팔로우</option><option>상담</option><option>예약</option></select></label>
    <label id="refStyleRow">진행 방식<select id="refStyle"><option>자동</option><option>1인 시연형</option><option>2인 대화형</option></select></label>
    <label class="wide">전환 경로 · 제공 내용 (선택)<input id="refRoute" maxlength="400" placeholder="예) ‘식단’ 댓글에 조리법을 DM으로 전달"></label>
@@ -332,7 +354,12 @@ main{max-width:890px}
 </section>
 <div id="topicPlanner" hidden>
  <button id="backToText" type="button">← 대본 입력으로</button>
- <form id="planForm" class="panel"><h2>주제로 초안 만들기</h2><div class="grid"><label>형식<select name="format"><option value="shortform">숏폼 영상</option><option value="cardnews">카드뉴스 8장 · 4:5</option></select></label><details class="wide" id="brandReference"><summary>브랜드 가이드</summary><p id="brandGuide" class="note"></p><button type="button" id="copyBrand">타겟·말투·색상 불러오기</button></details><label class="wide">주제 · 상품·서비스명<input name="topic" maxlength="200" required placeholder="예: 데일리 수분 세럼"></label><label>기획 목적<select name="type"><option>매출전환형</option><option>노출형</option><option>인간미형</option><option>CTA형</option></select></label><label>타겟 (선택)<input name="target" maxlength="200"></label><label>브랜드 말투 (선택)<input name="tone" maxlength="200" placeholder="예: 차분한 설명체"></label><label>강조 색상 (선택)<input name="color" maxlength="100"></label><label>영상 길이<select name="duration"><option>30</option><option>20</option><option>15</option></select></label><label class="wide">고객의 고민<textarea name="problem" maxlength="400" required></textarea></label><label class="wide">핵심 이익 한 가지<textarea name="benefit" maxlength="400" required></textarea></label><label class="wide">확인된 근거 · 사양 · 실제 시연<textarea name="evidence" maxlength="1200" placeholder="없는 수치, 후기, 할인은 작성하지 않습니다."></textarea></label><label>행동 목표<select name="goal"><option>구매</option><option>상담</option><option>예약</option><option>댓글</option><option>DM</option><option>저장</option><option>팔로우</option></select></label><label>확인된 혜택 또는 키워드<input name="offer" maxlength="400"></label><label>생성 방식<select name="mode" id="mode"><option value="rules">강의 공식 초안 (무료)</option></select></label><div class="wide" id="aiOptions" hidden>
+ <form id="planForm" class="panel"><h2>주제로 초안 만들기</h2><div class="grid"><label>형식<select name="format"><option value="shortform">숏폼 영상</option><option value="cardnews">카드뉴스 8장 · 4:5</option></select></label><details class="wide" id="brandReference"><summary>브랜드 가이드</summary><p id="brandGuide" class="note"></p><button type="button" id="copyBrand">타겟·말투·색상 불러오기</button></details><label class="wide">주제 · 상품·서비스명<input name="topic" maxlength="200" required placeholder="예: 데일리 수분 세럼"></label>
+   <label>기획 대상<select id="planProfile" name="profile"><option>자동</option><option value="퍼스널">퍼스널 · 대표자·전문가</option><option value="브랜드">브랜드 · 제품</option></select></label>
+   <label>3331 월 기획<select id="planSlot" name="slot"><option value="">단편 · 목적 직접 선택</option></select></label>
+   <label class="wide">최종 상품과 목표 (선택)<input id="planConversion" name="conversion" maxlength="120" placeholder="예) 첫 방문 커트 상담 신청"></label>
+   <p class="wide strategyHint" id="planHint" aria-live="polite"></p>
+   <label>기획 목적<select name="type"><option>매출전환형</option><option>노출형</option><option>인간미형</option><option>전문가형</option><option>CTA형</option></select></label><label>타겟 (선택)<input name="target" maxlength="200"></label><label>브랜드 말투 (선택)<input name="tone" maxlength="200" placeholder="예: 차분한 설명체"></label><label>강조 색상 (선택)<input name="color" maxlength="100"></label><label>영상 길이<select name="duration"><option>30</option><option>20</option><option>15</option></select></label><label class="wide">고객의 고민<textarea name="problem" maxlength="400" required></textarea></label><label class="wide">핵심 이익 한 가지<textarea name="benefit" maxlength="400" required></textarea></label><label class="wide">확인된 근거 · 사양 · 실제 시연<textarea name="evidence" maxlength="1200" placeholder="없는 수치, 후기, 할인은 작성하지 않습니다."></textarea></label><label>행동 목표<select name="goal"><option>구매</option><option>상담</option><option>예약</option><option>댓글</option><option>DM</option><option>저장</option><option>팔로우</option></select></label><label>확인된 혜택 또는 키워드<input name="offer" maxlength="400"></label><label>생성 방식<select name="mode" id="mode"><option value="rules">강의 공식 초안 (무료)</option></select></label><div class="wide" id="aiOptions" hidden>
  <div class="grid"><label id="styleRow">진행 방식<select name="presentation"><option>자동</option><option>1인 시연형</option><option>2인 대화형</option></select></label>
    <label class="wide">전환 경로 · 제공 내용 (선택)<input name="route" maxlength="400" placeholder="예) ‘식단’ 댓글에 조리법을 DM으로 전달"></label></div>
  <div id="rewriteBox" hidden>

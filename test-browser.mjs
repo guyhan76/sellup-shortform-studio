@@ -396,6 +396,11 @@ try{
   await page.locator('#reference').waitFor();
   ok(await page.locator('#reference').isVisible()&&await fits(page),width+' px reference-first studio');
   ok(await page.locator('h1').innerText()==='기획 대본 만들기'&&await page.locator('#reports,#tabs,#basicMode,#refMode,#metricForm').count()===0&&!pageRequests.includes('/api/performance-report')&&!pageRequests.includes('/reports.js'),width+' px top shortcut opens only the planner');
+  await page.locator('#salesGuide summary').click();
+  await page.locator('#salesProfile').selectOption('브랜드');
+  await page.locator('#salesChannel').selectOption('미팅');
+  ok((await page.locator('#salesExample').innerText()).includes('7. 견적')&&await fits(page),width+' px admin-only sales conversation');
+  await page.locator('#salesGuide summary').click();
   ok(await page.locator('[data-source]').count()===4&&await page.locator('#openTopic').isHidden()&&await page.locator('#reelUrl').isVisible(),width+' px one source row and no redundant mode switch');
   ok(await page.locator('#reelTextTitle,#reelInput #reelText').count()===0&&await page.getByText('대본 직접 입력',{exact:true}).count()===1&&
    await page.locator('#spoken').isHidden()&&await page.locator('#textFile').isHidden()&&await page.locator('#refCaption').isHidden()&&await page.locator('#importDrive').isHidden()&&
@@ -426,7 +431,15 @@ try{
   }
   await page.locator('#copyBrand').click();
   ok((await page.locator('[name=tone]').inputValue()).includes('차분한 설명'),width+' px selected brand values copied into editable fields');
+  await page.locator('#planProfile').selectOption('퍼스널');
+  await page.locator('#planSlot').selectOption('10');
+  ok(await page.locator('#planForm [name=goal]').inputValue()==='상담',width+' px service conversion suggests consultation');
+  await page.locator('#planSlot').selectOption('8');
+  ok(await page.locator('#planForm [name=type]').inputValue()==='전문가형'&&await page.locator('#planForm [name=goal]').inputValue()==='저장'&&await fits(page),width+' px expert topic uses non-selling default');
+  await page.locator('#planForm [name=goal]').selectOption('댓글');
   await page.locator('#planForm [name=type]').selectOption('노출형');
+  ok(!(await page.locator('#planSlot').inputValue())&&await page.locator('#planForm [name=goal]').inputValue()==='댓글',width+' px custom type clears slot while preserving explicit goal');
+  await page.locator('#planForm [name=goal]').selectOption('저장');
   await page.locator('#planForm button[type=submit]').click();
   await page.locator('#draftScript').waitFor();
   const script=await page.locator('#draftScript').inputValue();
@@ -514,12 +527,15 @@ try{
   await el('slides').fill('첫 장 예문\n두 번째 장 예문');
   await el('refCaption').fill('기존 캡션');
   await settings();await el('refFormat').selectOption('cardnews');await el('signal').selectOption('댓글');
+  await el('refProfile').selectOption('브랜드');
+  await el('refSlot').selectOption('7');
   await el('refRoute').fill('가상 경로');
   await el('refTopic').fill('접이식 컵');
   await el('adaptScript').click();
   ok(!sourcePayload&&await fits(ref),width+' px no generation before consent');
   await el('adaptOK').check();await el('adaptScript').click();await el('refHead').waitFor();
   ok(!('question' in sourcePayload.reference)&&sourcePayload.reference.signal==='댓글'&&sourcePayload.reference.caption==='기존 캡션'&&sourcePayload.reference.slides.includes('첫 장')&&!sourcePayload.clientId&&(await el('refBody').inputValue()).includes('7장'),width+' px card source and target isolated');
+  ok(sourcePayload.slot==='7'&&sourcePayload.type==='전문가형'&&sourcePayload.profile==='브랜드'&&sourcePayload.goal==='저장'&&!JSON.stringify(sourcePayload).includes('sales'),width+' px reference strategy with isolated sales examples');
   ok(sourcePayload.route==='가상 경로'&&await el('refStyleRow').isHidden()&&!await ref.getByText('수치 근거 확인').count()&&!await el('refQuality').count(),width+' px card route and internal diagnostics not displayed as homework');
   await ref.locator('#alternatives summary').click();
   await ref.locator('#choices button').first().click();
@@ -577,6 +593,9 @@ try{
   ok((await el('refSummary').innerText()).includes('공개 영상과 자막'),width+' px caption-only preview gives a reason without inserting it into the script');
   await ref.locator('#sourceNotes summary').click();
   await el('spoken').fill('참고 대사');await el('subtitle').fill('참고 자막');await el('action').fill('손동작');
+  await settings();await el('refProfile').selectOption('브랜드');await el('refSlot').selectOption('9');
+  await el('adaptOK').check();await el('refConversion').fill('휴대용 컵 주문');
+  ok(!await el('adaptOK').isChecked(),width+' px changing campaign intent clears approval');
   await el('refTopic').fill('출근용 컵');await el('adaptOK').check();await el('adaptScript').click();
   await el('refHead').waitFor();
   ok(sourcePayload.reference.action==='손동작'&&sourcePayload.reference.spoken==='참고 대사'&&!sourcePayload.url&&await fits(ref),width+' px reel text and movement survive review');
@@ -594,6 +613,7 @@ try{
   await el('reviseOK').check();await el('runRevision').click();await el('revisionStatus').filter({hasText:'다시 쓰기 실패'}).waitFor();
   ok(!await el('reviseOK').isChecked()&&await el('refIntro').inputValue()==='직접 쓴 인트로',width+' px failed regeneration preserves edits and clears consent');
   await el('reviseOK').check();await el('runRevision').click();await el('refRestore').waitFor();
+  ok(sourcePayload.slot==='9'&&sourcePayload.conversion==='휴대용 컵 주문'&&sourcePayload.type==='전문가형',width+' px revision keeps the original editorial role');
   ok(sourcePayload.revision.body.includes('직접 쓴 인트로')&&sourcePayload.revision.body.includes('수정한 불편')&&sourcePayload.revision.title==='수정한 제목'&&sourcePayload.revision.caption==='수정한 캡션'&&await fits(ref),width+' px regenerate from edits without a mandatory instruction');
   await el('refRestore').click();await el('refSave').click();await el('refSaved').filter({hasText:'내부 기획으로 저장'}).waitFor();
   ok(savePayload.title==='수정한 제목'&&savePayload.caption==='수정한 캡션'&&savePayload.script.includes(['【인트로】','직접 쓴 인트로','【문제 제기】','수정한 불편','【상품 전환】',fixture.body[2],'【문제 해결】',fixture.body[3]].join('\n'))&&savePayload.script.endsWith('【CTA】\n\n'+fixture.cta)&&!savePayload.shared,width+' px restored script saved with all sections');

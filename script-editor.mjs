@@ -1,4 +1,4 @@
-import {selectHooks,checkOpening,checkBody,checkCTA} from './shortform-copy.mjs';
+import {selectHooks,checkOpening,checkBody,checkCTA,checkPromises} from './shortform-copy.mjs';
 import {actionIssues} from './quality.mjs';
 import {sameSubject} from './public/link-tools.mjs';
 
@@ -110,6 +110,7 @@ function prepare(raw,b,inspect){
  if(!card&&answers.some((a,i)=>/^(첫째|둘째|셋째|넷째|다섯째)/.test(a)&&!a.startsWith(['첫째','둘째','셋째','넷째','다섯째'][i])))stop();
  if(!subject&&b.topic===sameSubject&&raw.subject)stop();
  if(subject&&!has(p.title,subject)&&!has(p.body.join(' '),subject))stop();
+ checkPromises(p,b);
  const selected=card?{headlines:p.headlines,recommended:p.recommended}:selectHooks(p,n,b.focus,subject);
  if(!card){
   checkOpening(p.body[0],selected.headlines);

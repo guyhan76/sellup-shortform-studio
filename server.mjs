@@ -16,7 +16,7 @@ import {serveBrand} from './brand-assets.mjs';
 import { initialAdminCredentials } from './admin-config.mjs';
 import { normalizeDriveLink } from './drive-links.mjs';
 import { financeState, financeAction, deliveryDate } from './finance.mjs';
-import { brief, generatePlan, aiEnabled } from './planning.mjs';
+import { brief, generatePlan, aiEnabled, objectives } from './planning.mjs';
 import { saveMetric, report } from './performance.mjs';
 import { openDatabase } from './db-adapter.mjs';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
@@ -73,7 +73,7 @@ await db.transaction(async()=>{
  await db.prepare('INSERT INTO users(id,email,pwd,role) VALUES(?,?,?,?)').run(rand(),em,passwordHash(pw),'admin');
 }});
 const dummyHash=passwordHash(rand());
-const stages=['기획','촬영','편집','고객 검수','수정 요청','승인 완료','납품 완료','게시 완료'],types=['노출형','매출전환형','인간미형','CTA형'],eventTypes=['회의','기획서 전달','촬영','편집 마감','고객 검수','최종 납품','게시'];
+const stages=['기획','촬영','편집','고객 검수','수정 요청','승인 완료','납품 완료','게시 완료'],types=Object.keys(objectives),eventTypes=['회의','기획서 전달','촬영','편집 마감','고객 검수','최종 납품','게시'];
 function fail(status,message){throw Object.assign(Error(message),{status})}
 const assert=(ok,msg='입력값을 확인하세요.')=>{if(!ok)fail(400,msg)};
 function txt(v,max=2000){assert(v==null||typeof v==='string','문자열 입력이 필요합니다.');const s=(v||'').trim();assert(s.length<=max,'입력 길이를 줄여 주세요.');return s}
@@ -338,6 +338,8 @@ function referenceConnections(){
 let mediaBusy=false,speechBusy=false;
 const studioAssets=new Map([
  ['/studio-tools',['public/studio-tools.html','text/html; charset=utf-8']],
+ ['/strategy.mjs',['public/strategy.mjs','text/javascript; charset=utf-8']],
+ ['/planner-tools.mjs',['public/planner-tools.mjs','text/javascript; charset=utf-8']],
  ['/studio-tools.js',['public/studio-tools.js','text/javascript; charset=utf-8']],
  ['/link-tools.mjs',['public/link-tools.mjs','text/javascript; charset=utf-8']],
  ['/reference.js',['public/reference.js','text/javascript; charset=utf-8']],
@@ -346,7 +348,7 @@ const studioAssets=new Map([
  ['/reports',['public/reports.html','text/html; charset=utf-8']],
  ['/reports.js',['public/reports.js','text/javascript; charset=utf-8']]
 ]);
-const plannerOnly=new Set(['/studio-tools','/studio-tools.js','/reference.js','/link-tools.mjs']);
+const plannerOnly=new Set(['/studio-tools','/strategy.mjs','/planner-tools.mjs','/studio-tools.js','/reference.js','/link-tools.mjs']);
 const pickerAssets=new Map([
  ['/client-files',['public/client-files.html','text/html; charset=utf-8']],
  ['/client-files.js',['public/client-files.js','text/javascript; charset=utf-8']],

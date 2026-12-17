@@ -1,6 +1,7 @@
 import {speechContext,sameSubject} from './public/link-tools.mjs';
 import {finalizeScript} from './script-editor.mjs';
 import {assess,composeHeads,designSchema,partsSchema,presentation,workshop} from './quality.mjs';
+import {strategyFields,strategyGuide} from './public/strategy.mjs';
 import {aiEnabled,goals,objectives,speechGuide} from './planning.mjs';
 
 function fail(message,status=400){throw Object.assign(Error(message),{status})}
@@ -166,6 +167,7 @@ export function referenceBrief(f){
  const b={presentation:presentation(f),route:text(f.route,400),reference:ref,topic:text(f.topic,240,true),facts:text(f.facts,1600),target:text(f.target,200),
   tone:text(f.tone,200),goal:text(f.goal,20,true),type:text(f.type,20,true),format:f.format,duration:Number(f.duration)};
  if(!goals.includes(b.goal)||!Object.hasOwn(objectives,b.type)||!['shortform','cardnews'].includes(b.format)||![15,20,30].includes(b.duration))fail('기획 목적과 길이, 행동을 확인하세요.');
+ Object.assign(b,strategyFields(f,b.type));
  if(f.channel!=null&&f.channel!==''){
   if(!['instagram','youtube','tiktok'].includes(f.channel))fail('게시 플랫폼을 확인하세요.');
   if(b.format!=='cardnews')b.channel=f.channel;
@@ -200,6 +202,7 @@ export function referencePrompt(b){
   '원본에서 관찰한 궁금증, 정보 공개 순서, 컷 리듬과 형식을 새 주제에 살린다. 카드 문구와 게시 캡션은 역할을 따로 분석한다. 원본 문장 복제, 상품명 치환, 타사 수치·성분·후기·가격·희소성·건강 효능 전용 금지. 사실은 topic과 facts, route에 있는 내용만. 없으면 과장 없는 제안과 촬영할 시연으로 한정한다.',
   '이문공호(이기심, 문제 제기와 해결, 공감, 호기심)를 적용한다. 고객의 말투로 A형(타겟·본문에서 증명할 수치·이익·행동) 헤드카피를 서로 다르게 정확히 3개 쓴다. 내 얘기인가, 얻는 이익과 다음 장면을 볼 이유가 있는가. 공감·이기심·호기심을 각 1~5 정수로 평가하고 문구별 이유를 한 줄 쓴다. recommended는 0~2 중 하나.',
   workshop(b),
+  strategyGuide(b),
   '숙제 1처럼 한 상황과 한 가지 결정에 집중한다. 첫 질문이 비용이면 무엇이 포함되는지 비교해 총액을 알아내는 방법을 답한다. 이름이나 장점만 나열하지 않는다. 숙제 2처럼 시청자가 바로 따라 할 대사와 장면으로 연결한다. 사용자가 고칠 항목이나 검수 보고서를 원고에 넣지 않는다. review는 빈 문자열이다.',
   b.goal==='상담'?'지금 고객이 직접 해 볼 수 있는 방법부터 말한다. 단순히 전문가와 상담하라는 말로 해결을 대신하지 않는다. 무엇을 알려주면 무엇을 상담할 수 있는지 한 문장으로 말한다. 경로 미지정 시 채널이나 혜택을 만들지 말고 상담을 요청하는 실제 한마디를 제시한다. 의료 시술의 추천이나 효능 보장, 가짜 후기는 금지한다.':'',
   '양자택일형이라면 두 선택의 기준을 첫 문장에서 궁금하게 하고, 본문에서 구체적인 항목을 하나씩 비교하며 이유를 바로 말한다. 반복된 질문이 있으면 새 주제에 맞는 질문으로 바꾸고 마지막 행동 하나로 연결한다. 근거가 약한 효능이나 단정적 추천은 쓰지 않는다.',
